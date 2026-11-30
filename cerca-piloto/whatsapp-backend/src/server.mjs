@@ -91,7 +91,7 @@ async function inbound(m){
 async function flush(max=20){
  // Private troubleshooting switch: hold outbound retries without losing the
  // queue or spending Whapi quota; inbound registration remains operational.
- if(env.HUELLA_OUTBOUND_PAUSED==='true')return {sent:0,skipped:'operator_paused'};
+ if(env.CERCA_PROVIDER==='whapi'&&env.HUELLA_OUTBOUND_PAUSED==='true')return {sent:0,skipped:'operator_paused'};
  if(flushing)return {sent:0,skipped:'already_running'};
  if(!isSessionMessagingReady(env))return {sent:0,skipped:'send_disabled_or_provider_not_configured'};
  flushing=true;
