@@ -148,10 +148,18 @@ test('one requested weekly reflection is safely recorded without starting an ope
  r=processInbound('No sabés lo que pasó con mi hija',{state:r.state,today:'2026-11-29',now:'2026-11-29T22:03:00Z'});
  assert.match(r.messages[0].body,/HUELLA funciona/);
 });
-test('30-day pilot refuses to schedule past its boundary',async()=>{
+test('consented family is not silently cut off 30 days after first mission',async()=>{
  const s=profile();s.huellaPilotStartDay='2026-10-01';
- const result=await prepareWeeklyDispatch(s,PHONE,NOW('2026-11-23'),{env:ENV,generate:async()=>{throw Error('must not run')}});
- assert.equal(result,null);
+ const generate=async()=>{
+  const b=fixture();
+  return {day:'2026-11-23',
+   children:b.children.map((c,i)=>({name:s.children[i].name,missions:c.missions})),
+   weekly:b.family};
+ };
+ const result=await prepareWeeklyDispatch(s,PHONE,NOW('2026-11-23'),{env:ENV,generate});
+ assert.ok(result);
+ assert.equal(result.slot,'family');
+ assert.equal(result.jobs.length,1);
  assert.equal(mondayOf('2026-11-29'),'2026-11-23');
 });
 test('quality gate distinguishes practiceable skills from affectionate-only rituals',()=>{
