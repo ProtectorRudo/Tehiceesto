@@ -132,7 +132,8 @@ export async function prepareWeeklyDispatch(state,phone,now,{env=process.env,gen
  const minutes=Number(current[1])*60+Number(current[2]);
  const scheduled=Number(target[1])*60+Number(target[2]);
  if(minutes<scheduled||minutes>scheduled+240)return null;
- if(state.huellaPilotStartDay&&spanDays(clock.day,state.huellaPilotStartDay)>=30)return null;
+ // A parent's service must not silently stop 30 days after the first mission.
+ // Authorization, consent and the explicit provider window already bound delivery.
  const key=cycle.key;
  const stateCopy=structuredClone(state);
  if(!stateCopy.huellaWeekV2||stateCopy.huellaWeekV2.key!==key){
