@@ -5,7 +5,7 @@ import {parseTwilioForm,validateTwilioSignature,extractTwilioMessage,extractTwil
 import {makeDb} from './db.mjs';
 import {classifyDbFailure} from './db_pg.mjs';
 import {validateEvolutionWebhook,extractEvolutionMessage,sendEvolution,fetchEvolutionQr,fetchEvolutionPairingCode,classifyEvolutionQrError,probeEvolutionTransport} from './evolution.mjs';
-import {validateWhapiWebhook,extractWhapiMessages,extractWhapiStatuses,sendWhapi} from './whapi.mjs';
+import {validateWhapiWebhook,extractWhapiMessages,extractWhapiStatuses,sendWhapi,probeWhapiChannel} from './whapi.mjs';
 import {configureWhapiWebhook} from './whapi-webhook-setup.mjs';
 import {initialState,processInbound} from './flow.mjs';
 import {prepareWeeklyDispatch,weeklyEnabled} from './huella-weekly.mjs';
@@ -89,6 +89,9 @@ async function inbound(m){
  return 'conflict';
 }
 async function flush(max=20){
+ // Private troubleshooting switch: hold outbound retries without losing the
+ // queue or spending Whapi quota; inbound registration remains operational.
+ if(env.HUELLA_OUTBOUND_PAUSED==='true')return {sent:0,skipped:'operator_paused'};
  if(flushing)return {sent:0,skipped:'already_running'};
  if(!isSessionMessagingReady(env))return {sent:0,skipped:'send_disabled_or_provider_not_configured'};
  flushing=true;
@@ -340,6 +343,14 @@ async function handle(req,res){
   return json(res,200,{received:messages.length});
  }
  // A dedicated credential prevents this schedule from changing other services.
+ // Read-only Whapi channel diagnosis; returns only whitelisted statuses and no PII.
+ if(url.pathname==='/internal/huella-channel-health'&&req.method==='POST'){
+  const provided=String(req.headers.authorization||'').replace(/^Bearer /,'');
+  if(String(env.HUELLA_CRON_SECRET||'').length<32||
+    !sameSecret(provided,env.HUELLA_CRON_SECRET)||
+    env.CERCA_PROVIDER!=='whapi')return fixed(res,403,'Forbidden');
+  return json(res,200,await probeWhapiChannel({env}));
+ }
  if(url.pathname==='/internal/huella-dispatch'&&req.method==='POST'){
   const provided=String(req.headers.authorization||'').replace(/^Bearer /,'');
   if(String(env.HUELLA_CRON_SECRET||'').length<32||
