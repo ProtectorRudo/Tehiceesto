@@ -14,6 +14,13 @@ test('read-only Whapi probe never sends messages, alters channel or exposes toke
  assert.deepEqual(status,{reachable:true,httpStatus:200,channelState:'connected'});
  assert.doesNotMatch(JSON.stringify(status),/549221|sandbox-token|private/);
 });
+test('official Whapi health payload reports STOP without disclosing a number',async()=>{
+ const status=await probeWhapiChannel({env,fetcher:async()=>new Response(JSON.stringify({
+  health:{status:{code:0,text:'STOP'},session_phone:'5492219876543'}
+ }),{status:200})});
+ assert.deepEqual(status,{reachable:true,httpStatus:200,channelState:'stop'});
+ assert.doesNotMatch(JSON.stringify(status),/549221/);
+});
 test('unpaired channel and errors remain private, no provider raw body is leaked',async()=>{
  const status=await probeWhapiChannel({env,fetcher:async()=>new Response(JSON.stringify({state:'unpaired',details:'secret'}),{status:200})});
  assert.deepEqual(status,{reachable:true,httpStatus:200,channelState:'unpaired'});

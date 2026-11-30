@@ -91,7 +91,6 @@ async function inbound(m){
 async function flush(max=20){
  // Private troubleshooting switch: hold outbound retries without losing the
  // queue or spending Whapi quota; inbound registration remains operational.
- if(env.CERCA_PROVIDER==='whapi'&&env.HUELLA_OUTBOUND_PAUSED==='true')return {sent:0,skipped:'operator_paused'};
  if(flushing)return {sent:0,skipped:'already_running'};
  if(!isSessionMessagingReady(env))return {sent:0,skipped:'send_disabled_or_provider_not_configured'};
  flushing=true;
@@ -105,6 +104,10 @@ async function flush(max=20){
  let estimated=current.reduce((s,x)=>s+((env.CERCA_PROVIDER||'meta')==='twilio'?Number(x.channel==='marketing'?env.CERCA_TWILIO_ESTIMATED_TEMPLATE_USD||.20:env.CERCA_TWILIO_ESTIMATED_REPLY_USD||.10):(x.channel==='marketing'?Number(env.CERCA_PRICING_MARKETING_USD||.0618):.026)),0);
  const cap=Math.max(0,Number(env.CERCA_MONTHLY_CAP_USD||5));
  for(const job of jobs){
+  // Holding proactive retries must NEVER block a parent's onboarding, BAJA
+  // or other session replies. Keep the marketing outbox intact.
+  if(job.channel==='marketing'&&env.CERCA_PROVIDER==='whapi'&&
+    env.HUELLA_OUTBOUND_PAUSED==='true'){heldMarketing++;continue;}
   if(job.channel==='marketing'&&!(isMessagingReady(env)&&(weeklyEnabled(env)||env.CERCA_TEST_REST_ADAPTER==='true'))){heldMarketing++;continue;}
   if(job.expires_at&&new Date(job.expires_at)<=now){await db.setCancelled(job.job_key);cancelled++;continue;}
   // Enrollments are rechecked at SEND time, including for previously queued
