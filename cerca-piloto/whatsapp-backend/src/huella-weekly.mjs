@@ -105,7 +105,7 @@ export function weeklyEnabled(env=process.env){
   String(env.WHAPI_TOKEN||'').length>=20&&String(env.WHAPI_WEBHOOK_SECRET||'').length>=32&&
   /^[A-Za-z0-9_-]{3,80}$/.test(String(env.WHAPI_CHANNEL_ID||''))&&
   datePattern.test(start)&&datePattern.test(end)&&start<=end&&
-  (dateAtUTC(end)-dateAtUTC(start))<=7*86400000;
+  (dateAtUTC(end)-dateAtUTC(start))<=31*86400000;
  return env.HUELLA_WEEKLY_V2_ENABLED==='true'&&env.HUELLA_SOLO_PILOT_ENABLED==='true'&&
   env.CERCA_SEND_MODE==='test'&&recipients.length===1&&/^[1-9]\d{7,14}$/.test(recipients[0])&&
   (evolution||whapi)&&!!env.OPENAI_API_KEY;
@@ -123,7 +123,15 @@ export async function prepareWeeklyDispatch(state,phone,now,{env=process.env,gen
  // invitation validated by the server. The AI never authenticates adults.
  if(!isAllowedRecipient(phone,env)&&!(approvedInvited===true&&multiFamilyCapacity(env)>0))return null;
  const desired=String(state.deliveryTime||'18:00');
- if(clock.time.slice(0,2)!==desired.slice(0,2)||Number(clock.time.slice(3))<Number(desired.slice(3)))return null;
+ // Same-day recovery for a delayed cron or temporary provider outage:
+ // do not deliver BEFORE the chosen time, never replay previous-day slots,
+ // and do not surprise the family late at night after a long outage.
+ const hhmm=/^([01]\d|2[0-3]):([0-5]\d)$/;
+ const current=clock.time.match(hhmm),target=desired.match(hhmm);
+ if(!current||!target)return null;
+ const minutes=Number(current[1])*60+Number(current[2]);
+ const scheduled=Number(target[1])*60+Number(target[2]);
+ if(minutes<scheduled||minutes>scheduled+240)return null;
  if(state.huellaPilotStartDay&&spanDays(clock.day,state.huellaPilotStartDay)>=30)return null;
  const key=cycle.key;
  const stateCopy=structuredClone(state);
