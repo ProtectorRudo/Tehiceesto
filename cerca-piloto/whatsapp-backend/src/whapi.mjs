@@ -83,6 +83,28 @@ export function formatWhapiText(msg,{env=process.env,now=new Date()}={}){
  if(!body||body.length>4000)throw new Error('whapi_invalid_message');
  return body;
 }
+/** Read-only private health probe. Never return the provider's raw response,
+ * account number, token, QR code or any other customer-identifying fields.
+ * wakeup=false avoids starting or altering the linked WhatsApp channel.
+ */
+export async function probeWhapiChannel({env=process.env,fetcher=fetch}={}){
+ if(!whapiReady(env))return {reachable:false,reason:'not_configured'};
+ const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),15000);timeout.unref?.();
+ try{
+  const response=await fetcher('https://gate.whapi.cloud/health?wakeup=false',{
+   method:'GET',headers:{authorization:'Bearer '+env.WHAPI_TOKEN},
+   signal:controller.signal
+  });
+  const body=await response.json().catch(()=>null);
+  const candidates=[body?.channel?.status,body?.channel?.state,body?.status,body?.state];
+  const channelState=candidates.find(v=>typeof v==='string'&&
+    /^(online|offline|connected|disconnected|ready|authorized|unauthorized|unpaired|failed|error|loading|pending|ok)$/i.test(v));
+  return {reachable:response.ok,httpStatus:response.status,
+   channelState:channelState?channelState.toLowerCase():'unreported'};
+ }catch(error){
+  return {reachable:false,reason:error?.name==='AbortError'?'provider_timeout':'provider_network_error'};
+ }finally{clearTimeout(timeout);}
+}
 /** Whapi /messages/text: HTTP success is gateway acceptance, not handset delivery. */
 export async function sendWhapi(msg,phone,{env=process.env,fetcher=fetch,now=new Date()}={}){
  if(!whapiReady(env)||!phonePattern.test(String(phone)))throw new Error('whapi_not_configured');
