@@ -96,9 +96,9 @@ export async function probeWhapiChannel({env=process.env,fetcher=fetch}={}){
    signal:controller.signal
   });
   const body=await response.json().catch(()=>null);
-  const candidates=[body?.channel?.status,body?.channel?.state,body?.status,body?.state];
+  const candidates=[body?.health?.status?.text,body?.health?.status,body?.channel?.status,body?.channel?.state,body?.status?.text,body?.status,body?.state];
   const channelState=candidates.find(v=>typeof v==='string'&&
-    /^(online|offline|connected|disconnected|ready|authorized|unauthorized|unpaired|failed|error|loading|pending|ok)$/i.test(v));
+    /^(auth|stop|init|qr|launch|sync_error|online|offline|connected|disconnected|ready|authorized|unauthorized|unpaired|failed|error|loading|pending|ok)$/i.test(v));
   return {reachable:response.ok,httpStatus:response.status,
    channelState:channelState?channelState.toLowerCase():'unreported'};
  }catch(error){
