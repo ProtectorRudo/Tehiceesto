@@ -295,11 +295,12 @@ export function completeMissionSlots(profile,batch){
  const noveltyWarnings=[];
  const tryAlternative=(original,candidates,history,replace,tag)=>{
   if(!repetition(original,history,day))return original;
-  const safe=candidates.filter(candidate=>{
+  let safe=[];
+  try{safe=candidates().filter(candidate=>{
    const trial=structuredClone(complete);
    replace(trial,candidate);
    return deliveryReadiness(profile,trial).ok;
-  });
+  });}catch{noveltyWarnings.push(tag+':reserve_unavailable');}
   const chosen=chooseNovel(original,safe,history,day);
   if(chosen!==original){if(!replaced.includes(tag))replaced.push(tag);noveltyWarnings.push(tag+':novelty_replaced');}
   if(repetition(chosen,history,day))noveltyWarnings.push(tag+':reserve_exhausted');
@@ -311,13 +312,13 @@ export function completeMissionSlots(profile,batch){
    const original=children[i].missions[j],kind=original.kind;
    // Only apply same-week editorial checks for real weekly generation. Legacy
    // private previews continue to preserve their original accepted material.
-   const chosen=tryAlternative(original,noveltyMissionCandidates(child,kind,profile.monthlyGoal,recentExperiences(profile,child)),
+   const chosen=tryAlternative(original,()=>noveltyMissionCandidates(child,kind,profile.monthlyGoal,recentExperiences(profile,child)),
     history,(trial,candidate)=>{trial.children[i].missions[j]=candidate;},'child'+i+':'+kind);
    children[i].missions[j]=chosen;
    if(day)history.push({...fingerprint(chosen),kind,day});
   }
  }
- family=tryAlternative(family,noveltyFamilyCandidates(profile.children),editorialHistory(profile,null),
+ family=tryAlternative(family,()=>noveltyFamilyCandidates(profile.children),editorialHistory(profile,null),
   (trial,candidate)=>{trial.family=candidate;},'family');
  complete.family=family;
  // A source code always distinguishes reviewed editorial substitutes from Sol.
