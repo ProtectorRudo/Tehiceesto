@@ -1,3 +1,4 @@
+import {archiveEditorial,rememberEditorial} from './huella-novelty.mjs';
 import {localClock,tokenKey,isAllowedRecipient} from './scheduler.mjs';
 import {multiFamilyCapacity} from './huella-enrollment.mjs';
 import {familyCycleForDay,FAMILY_CYCLE_SLOTS,daysBetween} from './huella-calendar.mjs';
@@ -146,6 +147,7 @@ export async function prepareWeeklyDispatch(state,phone,now,{env=process.env,gen
  // Authorization, consent and the explicit provider window already bound delivery.
  const key=cycle.key;
  const stateCopy=structuredClone(state);
+ archiveEditorial(stateCopy);
  if(!stateCopy.huellaWeekV2||stateCopy.huellaWeekV2.key!==key){
   // Fail CLOSED. A failed model call must never lead to arbitrary fallback content.
   if(stateCopy.huellaLastGenerationFailureDay===clock.day)return null;
@@ -170,6 +172,7 @@ export async function prepareWeeklyDispatch(state,phone,now,{env=process.env,gen
  if(slot==='family'&&batch.weekly){
   const messages=splitLongMission(experienceText('Familia',batch.weekly,{family:true}));
   messages.forEach((body,part)=>jobs.push(tagged('Familia',body,weekly,phone,clock.day,slot,part)));
+  if(messages.length)rememberEditorial(stateCopy,null,batch.weekly,clock.day);
  }
  if(['conectar','comprender','sembrar'].includes(slot)){
   for(let index=0;index<batch.children.length;index++){
@@ -180,6 +183,7 @@ export async function prepareWeeklyDispatch(state,phone,now,{env=process.env,gen
    // safe mission, never recreate or silently deliver the quarantined text.
    if(!mission)continue;
    const messages=splitLongMission(experienceText(child.name,mission));
+   if(messages.length)rememberEditorial(stateCopy,index,mission,clock.day);
    messages.forEach((body,part)=>jobs.push(tagged(child.name,body,daily,phone,clock.day,slot,
      messages.length===1?index:index+'-'+part)));
   }

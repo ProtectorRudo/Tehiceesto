@@ -378,3 +378,101 @@ export function curatedFamily(children){
  const key=withBaby?(hasOlder?'withBaby':'withBabyOnly'):'noBaby';
  return {...structuredClone(families[key]),kind:'familiar',source:'curated_safe_alternative'};
 }
+
+
+ // A small reviewed reserve of genuinely different mechanics. No objects or
+ // assumptions about infant motor abilities; older children choose participation.
+const noveltyReserve={
+ infant:{
+  conectar:{
+   title:'Un abrazo con palabras para hoy',
+   intro:'Compartí un ratito de cercanía y contale una cosa concreta que disfrutás de tener a tu bebé en tu vida.',
+   setup:'Elegí un momento tranquilo y una postura segura con el sostén habitual.',
+   opening:'«Qué lindo compartir este ratito con vos.»',
+   steps:['Nombrá algo real de hoy que quieras recordar, con voz suave.','Quedate cerca un momento y seguí con los cuidados que necesite.'],
+   example:'Podés decir «Me encanta tenerte cerca cuando llego a casa».',
+   why:'Poner en palabras tu cariño hace de un momento habitual una ocasión para estar presente.',
+   observe:'Guardá para vos algo lindo de ese rato.',
+   ifNo:'Si necesita un cuidado, atendelo primero.',skill:'no aplica'
+  },
+  comprender:{
+   title:'El rincón tranquilo de nuestro día',
+   intro:'Elegí un momento habitual de descanso compartido para descubrir qué ambiente les resulta agradable.',
+   setup:'Sentate cerca del bebé en un lugar cómodo y seguro, sin cambiar su postura.',
+   opening:'«Hoy nos quedamos acá cerquita un ratito.»',
+   steps:['Compartí unos minutos de calma en un ambiente familiar, sin preparar un juego.','Acompañá sus necesidades habituales y pensá qué momento del día les permite estar más tranquilos.'],
+   example:'Quizás disfruten estar cerca después de un cuidado cotidiano.',
+   why:'Reconocer qué momentos cotidianos resultan cómodos ayuda a hacer lugar a la cercanía.',
+   observe:'Recordá el contexto que les resultó agradable.',
+   ifNo:'Si necesita otra cosa, acompañá ese cuidado.',skill:'no aplica'
+  },
+  sembrar:{
+   title:'Las palabras de nuestro pequeño ritual',
+   intro:'En un cuidado habitual, nombrá con palabras sencillas lo que están haciendo juntos.',
+   setup:'Elegí un momento cotidiano en el que puedas dedicarle atención sin distraerte.',
+   opening:'«Ahora estamos acá juntos, te cuento lo que hacemos.»',
+   steps:['Mientras realizás el cuidado habitual con seguridad, nombrá una acción familiar en voz suave.','Dejá una pausa natural y continuá con lo que necesite, compartiendo otras palabras si el momento se presta.'],
+   example:'Al prepararse para salir, podés decir «Acá está tu ropa, nos preparamos».',
+   why:'Escuchar palabras vinculadas a una situación real ofrece oportunidades de familiaridad con el lenguaje.',
+   observe:'Disfrutá ese intercambio cotidiano.',
+   ifNo:'Si hay cansancio o malestar, priorizá sus cuidados.',skill:'Familiaridad con el lenguaje cotidiano'
+  }
+ },
+ older:{
+  conectar:{
+   title:'El premio absurdo del día',
+   intro:'Entréguense mutuamente un premio imaginario por una cosa graciosa o admirable que realmente haya pasado.',
+   setup:'Busquen unos minutos juntos, sin preparar materiales ni comprar nada.',
+   opening:'«Hoy tenemos una ceremonia de premios, ¿inventamos dos categorías?»',
+   steps:['Cada quien inventa una categoría divertida y cuenta por qué se la entregaría a la otra persona.','Cierren con un discurso de agradecimiento de una frase, si les divierte.'],
+   example:'Premio a la mejor ocurrencia en la mesa o a quien hizo reír a alguien.',
+   why:'Reconocer pequeños detalles reales permite expresar cariño y compartir humor.',
+   observe:'Quedate con alguna cualidad que valoraron.',
+   ifNo:'Si no hay ganas de jugar, compartí un reconocimiento sincero.',skill:'no aplica'
+  },
+  comprender:{
+   title:'El menú de una tarde perfecta',
+   intro:'Cada quien inventa un menú de momentos para una tarde libre, con actividades que de verdad disfrutaría.',
+   setup:'Conversen en un lugar cómodo; no hace falta escribir ni hacer los planes hoy.',
+   opening:'«Si pudiéramos elegir una tarde para nosotros, ¿qué tendría?»',
+   steps:['Propongan un comienzo, una actividad central y un cierre que les gusten.','Escuchá qué elegiría la otra persona y compartí tu propio menú.'],
+   example:'Una merienda, un paseo corto y un rato de tranquilidad pueden ser tres platos.',
+   why:'Descubrir qué compañía y momentos prefiere abre oportunidades para compartir de una manera que le importe.',
+   observe:'Recordá una preferencia que no conocías.',
+   ifNo:'Si hoy no quiere conversar, compartí tu idea sin pedir una respuesta.',skill:'no aplica'
+  },
+  sembrar:{
+   title:'La redacción de buenas noticias',
+   intro:'Inventen un breve boletín con una noticia real y positiva de su día, cada quien con su propio enfoque.',
+   setup:'Reservá unos minutos para conversar; no hace falta grabar ni publicar.',
+   opening:'«Hoy somos una redacción: ¿qué buena noticia merece aparecer?»',
+   steps:['Cada quien elige una situación real que quiera contar y le pone un título.','Compartan el titular y una explicación breve, dejando que la otra persona elija cómo contar la suya.'],
+   example:'Una noticia podría ser que alguien ayudó a otra persona o terminó algo que quería hacer.',
+   why:'Elegir una noticia y explicarla en sus propias palabras ofrece práctica de comunicación y selección de ideas.',
+   observe:'Valorá cómo decidió contar su noticia.',
+   ifNo:'Si no quiere jugar, contá tu propia buena noticia y seguí con el día.',skill:'Comunicación de ideas propias'
+  }
+ }
+};
+export function noveltyMissionCandidates(child,kind,monthlyGoal,recent=[]){
+ const stage=stageFor(child);
+ const target=safeText(child?.goal)||safeText(child?.interests?.[0])||safeText(monthlyGoal)||'compartir tiempo';
+ const extra=noveltyReserve[Number(child.age)<2?'infant':'older'][kind];
+ const alternatives=[curatedMission(child,kind,monthlyGoal,recent),missions[stage]?.[kind],extra];
+ if(stage==='baby-middle'&&kind==='comprender')alternatives.push(...babyMiddleUnderstand);
+ return alternatives.filter(Boolean).map(m=>({...structuredClone(m),kind,target,source:'curated_safe_alternative'}));
+}
+export function noveltyFamilyCandidates(children){
+ return [curatedFamily(children),{
+  kind:'familiar',source:'curated_safe_alternative',
+  title:'La gala de las pequeñas alegrías',
+  intro:'Celebren un pequeño momento real del día con un reconocimiento divertido para cada integrante que quiera participar.',
+  setup:'Compartan unos minutos en un lugar cómodo; el bebé puede acompañar en una postura segura con sus cuidados habituales.',
+  opening:'«Hoy celebramos las pequeñas cosas lindas que pasaron.»',
+  steps:['Invitá a quienes quieran a contar algo agradable del día, por pequeño que sea.','Inventen un reconocimiento gracioso o cariñoso para ese momento; el bebé puede simplemente compartir la cercanía.'],
+  example:'Alguien puede recibir el reconocimiento a la sonrisa más contagiosa de la tarde.',
+  why:'Celebrar detalles reales permite compartir afecto y conocer qué valoró cada integrante.',
+  observe:'Quédense con una alegría que quieran recordar.',
+  ifNo:'Si hoy no se da, compartí una alegría propia en el momento oportuno.'
+ }];
+}
