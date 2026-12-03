@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {fingerprint,editorialHistory,archiveEditorial,rememberEditorial,repetition,chooseNovel} from '../src/huella-novelty.mjs';
+import {completeMissionSlots,deliveryReadiness} from '../src/huella-ai.mjs';
+import {curatedMission,curatedFamily} from '../src/huella-safe-reserve.mjs';
+const profile=()=>({children:[{name:'Privado A',age:9,goal:'escuchar'},{name:'Privado B',age:0,ageMonths:6,goal:'conectar'}],history:[],monthlyGoal:'compartir tiempo'});
+const draw={kind:'conectar',title:'Dibujemos un Pokémon',intro:'Dibujen un Pokémon con lápices.',steps:['Cada persona dibuja un personaje.']};
+const drawAgain={kind:'comprender',title:'Un dinosaurio de colores',intro:'Dibujen juntos un dinosaurio.',steps:['Dibujá un dinosaurio en papel.']};
+const audio={kind:'conectar',title:'Un mensaje para el futuro',intro:'Grabá un audio para conservarlo.',steps:['Contá algo real de hoy.']};
+test('changed themes and titles still match the same mechanic, but not unrelated experiences',()=>{
+ const h=[{...fingerprint(draw),day:'2026-11-30'}];
+ assert.equal(repetition(drawAgain,h,'2026-12-07'),1);
+ assert.equal(repetition(audio,h,'2026-12-07'),0);
+ assert.equal(repetition(draw,h,'2028-01-01'),3);
+ assert.equal(repetition(drawAgain,h,'2027-06-01'),0);
+ assert.equal(chooseNovel(drawAgain,[audio],h,'2026-12-07'),audio);
+ assert.equal(chooseNovel(drawAgain,[],h,'2026-12-07'),drawAgain);
+});
+test('durable archive keeps fingerprints when history rotates, isolates siblings and omits names and raw text',()=>{
+ const s=profile();
+ s.history=[{day:'2026-11-30',children:[{name:s.children[0].name,missions:[draw]}]}];
+ archiveEditorial(s);s.history=[];
+ assert.equal(editorialHistory(s,0).length,1);
+ assert.equal(editorialHistory(s,1).length,0);
+ assert.equal(editorialHistory(profile(),0).length,0);
+ assert.doesNotMatch(JSON.stringify(s.huellaEditorialMemory),/Privado|Pokémon|lápices/);
+ rememberEditorial(s,0,audio,'2026-12-07');
+ rememberEditorial(s,0,audio,'2026-12-07');
+ assert.equal(editorialHistory(s,0).length,2);
+});
+test('family seed survives replacement of the weekly cache',()=>{
+ const s=profile();s.huellaWeekV2={key:'2026-11-30',sentSlots:['family'],batch:{weekly:curatedFamily(s.children)}};
+ archiveEditorial(s);s.huellaWeekV2=null;
+ assert.equal(editorialHistory(s,null).length,1);
+ assert.equal(editorialHistory(s,0).length,0);
+});
+test('repeated safe primary mission is replaced by a different safe reserve, never loses a slot',()=>{
+ const p=profile();p.huellaGeneratingWeekKey='2026-12-07';
+ const kinds=['conectar','comprender','sembrar'];
+ const b={children:p.children.map((c,index)=>({index,missions:kinds.map(k=>curatedMission(c,k,p.monthlyGoal))})),family:curatedFamily(p.children)};
+ const repeated={...b.children[0].missions[0],...draw};
+ b.children[0].missions[0]=repeated;
+ p.history=[{day:'2026-11-30',children:[{name:p.children[0].name,missions:[drawAgain]}]}];
+ const result=completeMissionSlots(p,b);
+ assert.notEqual(result.children[0].missions[0].title,repeated.title);
+ assert.ok(result.replaced.includes('child0:conectar'));
+ assert.equal(result.children[0].missions.length,3);
+ assert.equal(result.children[1].missions.length,3);
+ assert.equal(deliveryReadiness(p,{children:result.children,family:result.family}).ok,true);
+});
