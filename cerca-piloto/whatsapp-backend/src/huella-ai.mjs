@@ -345,7 +345,7 @@ function recentExperiences(state,child){
  const redact=value=>{
   let t=String(value||'');
   for(const name of names){
-   const escaped=name.trim().replace(/[.*+?^${}()|[\]\\]/g,'\\function minimalContext(state,weekStart){');
+   const escaped=Array.from(name.trim(),ch=>'\\^$.*+?()[]{}|'.includes(ch)?'\\'+ch:ch).join('');
    t=t.replace(new RegExp(escaped,'giu'),'[nombre]');
   }
   return t.slice(0,220);
