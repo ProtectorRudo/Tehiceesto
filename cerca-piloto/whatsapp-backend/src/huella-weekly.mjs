@@ -63,6 +63,16 @@ export function familyText(m){
   ...(m.ifNo?['*Si no se da hoy:* '+m.ifNo]:[]),...(m.kind==='sembrar'&&m.skill?['*Habilidad:* '+m.skill]:[]),
   'Pueden adaptarla a las edades de todos. Nadie tiene obligación de participar.'].join('\n\n'),false);
 }
+/** Compact proactive WhatsApp experience. Preserve all actionable fields,
+ * especially preparation, steps, example and the alternative if needed.
+ * Observation remains in the stored mission; it is not a separate assignment. */
+export function experienceText(name,m,{family=false}={}){
+ const header=family?'🏡 HUELLA · Momento familiar':'🌱 HUELLA · '+name+' · '+KIND_NAMES[m.kind];
+ return compact([header,'*'+m.title+'*',m.intro,m.setup,m.opening,
+  steps(m),m.example,'❤️ *El propósito:* '+m.why,
+  ...(m.kind==='sembrar'&&m.skill?['*Habilidad:* '+m.skill]:[]),
+  m.ifNo,family?'⏱ 20 minutos':'⏱ 5–15 minutos'].filter(Boolean).join('\n\n'),false);
+}
 export function questionText(state,weekKey){
  const count=(state.children||[]).length;
  const nth=Math.abs(Math.floor(Date.parse(weekKey+'T12:00:00Z')/604800000))%Math.max(1,count);
@@ -158,7 +168,7 @@ export async function prepareWeeklyDispatch(state,phone,now,{env=process.env,gen
  const daily=pilotWhapi?'HUELLA_WHAPI_PILOT':env.EVOLUTION_TEMPLATE_DAILY;
  const weekly=pilotWhapi?'HUELLA_WHAPI_PILOT':env.EVOLUTION_TEMPLATE_WEEKLY;
  if(slot==='family'&&batch.weekly){
-  const messages=splitLongMission(familyText(batch.weekly));
+  const messages=splitLongMission(experienceText('Familia',batch.weekly,{family:true}));
   messages.forEach((body,part)=>jobs.push(tagged('Familia',body,weekly,phone,clock.day,slot,part)));
  }
  if(['conectar','comprender','sembrar'].includes(slot)){
@@ -169,7 +179,7 @@ export async function prepareWeeklyDispatch(state,phone,now,{env=process.env,gen
    // A safety-quarantined mission is absent by design. Preserve the sibling's
    // safe mission, never recreate or silently deliver the quarantined text.
    if(!mission)continue;
-   const messages=splitLongMission(missionText(child.name,mission));
+   const messages=splitLongMission(experienceText(child.name,mission));
    messages.forEach((body,part)=>jobs.push(tagged(child.name,body,daily,phone,clock.day,slot,
      messages.length===1?index:index+'-'+part)));
   }

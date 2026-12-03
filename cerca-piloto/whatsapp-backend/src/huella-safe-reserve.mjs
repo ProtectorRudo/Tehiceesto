@@ -326,10 +326,48 @@ export const stageFor=child=>{
  if(Number(child?.age)<10)return 'child-middle';
  return 'teen';
 };
+// Alternate safe experiences for the infant stage: no repeated book activity.
+const babyMiddleUnderstand=[
+ {
+  title:'El pequeño noticiero de tu casa',
+  intro:'En un rato tranquilo, vas a ser comentarista de las cosas que llamen naturalmente la atención de tu bebé: la luz, tu voz o lo que pasa alrededor.',
+  setup:'Elegí un lugar cotidiano, con el bebé en una postura segura y cómoda. Todo lo que necesitás es tu voz y unos minutos juntos.',
+  opening:'«Buenas tardes, tenemos noticias de nuestro pequeño mundo.»',
+  steps:['Compartí una frase sobre algo que esté ocurriendo de verdad, como la luz que entra por la ventana.','Si su atención cambia, acompañá ese momento con calma y nombrá lo que corresponda. Cerrá el noticiero cuando sea natural.'],
+  example:'Si mira hacia la ventana, podés decir «Último momento: salió el sol». Si prefiere descansar, el noticiero termina con tu compañía.',
+  why:'Seguir lo que ya llama su atención te invita a descubrir cómo vive un momento cotidiano, mientras comparte tu voz y tu cercanía.',
+  observe:'Notá qué situación cotidiana disfrutaron compartir hoy.',
+  ifNo:'Si necesita un cuidado o descanso, priorizalo y guardá la idea para otro día.',
+  skill:'no aplica'
+ },
+ {
+  title:'El paisaje sonoro de nuestro día',
+  intro:'Van a disfrutar un momento de tranquilidad escuchando los sonidos cotidianos que aparezcan, mientras le contás al bebé qué sucede.',
+  setup:'Sentate en un lugar familiar con el bebé en una postura segura y cómoda. No hace falta reproducir música ni agregar sonidos.',
+  opening:'«Escuchemos qué está pasando en nuestra casa hoy.»',
+  steps:['Cuando aparezca un sonido cotidiano suave, nombralo en voz baja, por ejemplo si alguien habla en otra habitación.','Si el momento sigue siendo agradable, compartí otro sonido que aparezca naturalmente. Si prefiere silencio, quedate cerca.'],
+  example:'Si se escucha un pájaro desde afuera, podés decir «Hay un pajarito cerca». Después seguí acompañando con tu voz o en silencio.',
+  why:'Compartir el ambiente cotidiano te permite prestar atención al ritmo y la comodidad de tu bebé, sin preparar una actividad complicada.',
+  observe:'Recordá qué momento de compañía les resultó agradable.',
+  ifNo:'Si hay ruido molesto, cansancio o incomodidad, buscá tranquilidad y atendé lo que necesite.',
+  skill:'no aplica'
+ }
+];
+function rotatingReserve(options,recent){
+ const history=Array.isArray(recent)?recent:[];
+ const lastIndex=option=>history.findLastIndex(m=>m?.title===option.title);
+ return options.reduce((best,option)=>lastIndex(option)<lastIndex(best)?option:best);
+}
 const allowedKind=new Set(['conectar','comprender','sembrar']);
-export function curatedMission(child,kind,monthlyGoal){
+export function curatedMission(child,kind,monthlyGoal,recent=[]){
  if(!allowedKind.has(kind))throw Error('huella_fallback_invalid_kind');
- const source=missions[stageFor(child)]?.[kind];
+ const stage=stageFor(child);
+ let source=missions[stage]?.[kind];
+ if(stage==='baby-middle'&&kind==='comprender'){
+  const priorBook=recent.some(m=>/libro|p[aá]gina|imagen/i.test(String(m?.title||'')+' '+String(m?.idea||'')));
+  const options=priorBook?babyMiddleUnderstand:[source,...babyMiddleUnderstand];
+  source=rotatingReserve(options,recent);
+ }
  if(!source)throw Error('huella_fallback_missing_stage');
  const target=safeText(child?.goal)||safeText(child?.interests?.[0])||safeText(monthlyGoal)||'compartir tiempo';
  return {...structuredClone(source),kind,target,source:'curated_safe_alternative'};

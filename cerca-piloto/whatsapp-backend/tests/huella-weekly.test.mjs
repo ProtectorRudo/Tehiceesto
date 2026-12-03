@@ -551,3 +551,52 @@ test('a valid Sol week is never changed by recovery or extra inference',async()=
  assert.equal(generated.children[1].missions.length,3);
  assert.equal(generated.weekly.source,'ai_reviewed');
 });
+
+
+test('new premium instructions use recent experiences without transferring names or mixing siblings',async()=>{
+ const s=profile();
+ s.history=[{day:'2026-11-26',children:[
+  {name:'Bebé',missions:[{kind:'comprender',title:'Una página para Bebé',intro:'Nombre privado mira un libro con Bebé.'}]},
+  {name:'Mayor',missions:[{kind:'comprender',title:'Una aventura dibujada',intro:'Mayor inventa una historia con dibujos.'}]}
+ ]}];
+ let calls=0;
+ await generatePremiumWeek(s,'2026-12-07',{env:ENV,fetcher:async(url,opts)=>{
+  calls++;
+  const q=JSON.parse(opts.body),ctx=JSON.parse(q.input);
+  assert.match(q.instructions,/ESTÁNDAR PREMIUM/);
+  assert.match(q.instructions,/No repitas la misma dinámica/);
+  assert.equal(ctx.children[0].recentExperiences.length,1);
+  assert.equal(ctx.children[1].recentExperiences.length,1);
+  assert.match(ctx.children[0].recentExperiences[0].idea,/libro/);
+  assert.match(ctx.children[1].recentExperiences[0].idea,/dibujos/);
+  assert.doesNotMatch(q.input,/Bebé|Mayor|Nombre privado/);
+  return new Response(JSON.stringify({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(fixture())}]}]}),{status:200});
+ }});
+ assert.equal(calls,1);
+});
+test('infant recovery rotates the reading mechanic and still fills every slot safely',()=>{
+ const s=profile(),b=fixture();
+ s.history=[{children:[{name:'Bebé',missions:[{kind:'comprender',title:'Una página que puede esperar',intro:'Compartir una imagen de un libro.'}]}]}];
+ b.children[0].missions[1].steps=['Obligá al bebé a participar aunque se resista.'];
+ const a=completeMissionSlots(s,b),m=a.children[0].missions[1];
+ assert.equal(m.source,'curated_safe_alternative');
+ assert.doesNotMatch(m.title,/página|libro/i);
+ assert.equal(a.children[0].missions.length,3);
+ assert.equal(deliveryReadiness(s,{children:a.children,family:a.family}).ok,true);
+ s.history.push({children:[{name:'Bebé',missions:[m]}]});
+ const next=completeMissionSlots(s,b);
+ assert.notEqual(next.children[0].missions[1].title,m.title);
+ assert.equal(deliveryReadiness(s,{children:next.children,family:next.family}).ok,true);
+});
+test('proactive compact messages keep the playable instructions and omit the observation assignment',async()=>{
+ const {experienceText,missionText}=await import('../src/huella-weekly.mjs');
+ const m=fixture().children[1].missions[1],text=experienceText('Mayor',m);
+ assert.match(text,/COMPRENDER/);
+ assert.match(text,/El propósito/);
+ for(const field of ['intro','setup','opening','example','ifNo','why'])assert.ok(text.includes(m[field]),field);
+ for(const step of m.steps)assert.ok(text.includes(step));
+ assert.ok(text.length<missionText('Mayor',m).length);
+ assert.ok(!text.includes(m.observe));
+ const dispatched=await prepareWeeklyDispatch(profile(),PHONE,NOW('2026-11-26'),{env:ENV,generate:async()=>({children:fixture().children.map((c,i)=>({name:profile().children[i].name,missions:c.missions})),weekly:fixture().family})});
+ assert.ok(dispatched.jobs.every(j=>j.payload.params[1].includes('El propósito')));
+});
