@@ -1,5 +1,6 @@
 import {foundationFor} from './huella-sources.mjs';
-import {curatedMission,curatedFamily} from './huella-safe-reserve.mjs';
+import {curatedMission,curatedFamily,noveltyMissionCandidates,noveltyFamilyCandidates} from './huella-safe-reserve.mjs';
+import {editorialHistory,fingerprint,repetition,chooseNovel,recentMechanics} from './huella-novelty.mjs';
 import {weeklyGoalFor} from './huella-weekly-goals.mjs';
 
 /** Only editorial generation; no general chat, no open-ended conversation. */
@@ -289,9 +290,39 @@ export function completeMissionSlots(profile,batch){
   err.issueCodes=final.hard;
   throw err;
  }
+ // Editorial repetition must never turn a safe, complete week into a failed week.
+ const day=profile.huellaGeneratingWeekKey||null;
+ const noveltyWarnings=[];
+ const tryAlternative=(original,candidates,history,replace,tag)=>{
+  if(!repetition(original,history,day))return original;
+  const safe=candidates.filter(candidate=>{
+   const trial=structuredClone(complete);
+   replace(trial,candidate);
+   return deliveryReadiness(profile,trial).ok;
+  });
+  const chosen=chooseNovel(original,safe,history,day);
+  if(chosen!==original){if(!replaced.includes(tag))replaced.push(tag);noveltyWarnings.push(tag+':novelty_replaced');}
+  if(repetition(chosen,history,day))noveltyWarnings.push(tag+':reserve_exhausted');
+  return chosen;
+ };
+ for(let i=0;i<children.length;i++){
+  const child=profile.children[i],history=editorialHistory(profile,i);
+  for(let j=0;j<children[i].missions.length;j++){
+   const original=children[i].missions[j],kind=original.kind;
+   // Only apply same-week editorial checks for real weekly generation. Legacy
+   // private previews continue to preserve their original accepted material.
+   const chosen=tryAlternative(original,noveltyMissionCandidates(child,kind,profile.monthlyGoal,recentExperiences(profile,child)),
+    history,(trial,candidate)=>{trial.children[i].missions[j]=candidate;},'child'+i+':'+kind);
+   children[i].missions[j]=chosen;
+   if(day)history.push({...fingerprint(chosen),kind,day});
+  }
+ }
+ family=tryAlternative(family,noveltyFamilyCandidates(profile.children),editorialHistory(profile,null),
+  (trial,candidate)=>{trial.family=candidate;},'family');
+ complete.family=family;
  // A source code always distinguishes reviewed editorial substitutes from Sol.
  return {children,family,replaced,
-  editorialWarnings:[...new Set([...(report.advisories||[]),...final.advisories])].slice(0,20)};
+  editorialWarnings:[...new Set([...(report.advisories||[]),...final.advisories,...noveltyWarnings])].slice(0,20)};
 }
 
 const prompt=[
@@ -337,6 +368,7 @@ const prompt=[
  'Ejemplos de nivel editorial, no plantillas para copiar: una agencia de detectives donde adulto y niño intercambian historias elegidas por ambos; diseñar una empresa de inventos absurdos para practicar iniciativa; una canción familiar original que se pueda recordar años después. Para bebés, proponé un momento de cercanía real y distinto, integrado a sus cuidados, sin pedir acciones que su etapa no permite.',
  'La continuidad parte solo de información registrada. Si hay feedback real, podés invitar a retomar algo que disfrutaron; si no consta que hicieron una misión, formulá cualquier continuación como opción, nunca como recuerdo cumplido. No prometas guardar audios, fotos ni recuerdos en HUELLA ni solicites subirlos; si la familia quiere conservar algo, puede hacerlo en privado.',
  'FORMATO WHATSAPP: apuntá a una lectura de menos de un minuto. Escribí campos breves, complementarios y sin repetir información entre intro, preparación, apertura, pasos, ejemplo, propósito y alternativa. Priorizá dos o tres pasos, una frase natural de inicio y un propósito emocional concreto. Solo una indicación de respeto, salvo que la seguridad requiera más. No llenes los campos para alcanzar longitud artificialmente.',
+ 'avoidMechanics y familyAvoidMechanics son dinámicas utilizadas recientemente; buscá una mecánica realmente distinta, no solo otro personaje o título. No uses todas las etiquetas como restricciones absolutas: la seguridad y la edad tienen prioridad. Las tradiciones pueden volver con una intención nueva, no como copia automática.',
  'Español argentino natural, concreto y comprensible.'
 ].join('\n');
 // Send only bounded, redacted editorial history for the current child's profile.
@@ -357,7 +389,8 @@ function recentExperiences(state,child){
 function minimalContext(state,weekStart){
  return {weekStart,adultRole:String(state.adultRole||'').slice(0,40),monthlyGoal:String(state.monthlyGoal||'').slice(0,220),
   children:state.children.map((c,index)=>({index,age:c.age,ageMonths:Number.isInteger(c.ageMonths)?c.ageMonths:null,goal:String(c.goal||'').slice(0,220),weeklyGoal:weeklyGoalFor(state,index,weekStart),interests:(c.interests||[]).slice(0,5).map(x=>String(x).slice(0,50)),
-   foundation:foundationFor(c.age),recentExperiences:recentExperiences(state,c)})),
+   foundation:foundationFor(c.age),recentExperiences:recentExperiences(state,c),avoidMechanics:recentMechanics(editorialHistory(state,index),weekStart)})),
+  familyAvoidMechanics:recentMechanics(editorialHistory(state,null),weekStart),
   experienceFeedback:(state.feedbackLog||[]).slice(-12).map(f=>({childIndex:f.childIndex,kind:f.kind,answer:f.answer})),
   // Only the minimum required for editorial personalization is transmitted; no phone, surname or identity.
   weeklyReflections:(state.weeklyReflections||[]).slice(-2).map(x=>({text:String(x.text||'').slice(0,200)}))};
