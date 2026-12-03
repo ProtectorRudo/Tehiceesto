@@ -56,6 +56,17 @@ export function editorialHistory(state,index){
  const familySeed=family&&old?.sentSlots?.includes('family')&&old.batch?.weekly?[row(old.batch.weekly,old.key)]:[];
  return unique([...prior,...history,...familySeed]);
 }
+export function archiveEditorial(state){
+ const next={...(state.huellaEditorialMemory||{})};
+ for(let i=0;i<(state.children||[]).length;i++){
+  const key=childKey(state.children[i].name,i,state.children);
+  const entries=editorialHistory(state,i);
+  if(entries.length)next[key]=entries;
+ }
+ const family=editorialHistory(state,null);
+ if(family.length)next.family=family;
+ if(Object.keys(next).length)state.huellaEditorialMemory=next;
+}
 export function rememberEditorial(state,index,mission,day){
  const key=index===null?'family':childKey(state.children[index].name,index,state.children);
  const entries=unique([...editorialHistory(state,index),row(mission,day)]);
