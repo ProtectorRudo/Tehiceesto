@@ -8,7 +8,7 @@ import {validateEvolutionWebhook,extractEvolutionMessage,sendEvolution,fetchEvol
 import {validateWhapiWebhook,extractWhapiMessages,extractWhapiStatuses,sendWhapi,probeWhapiChannel} from './whapi.mjs';
 import {configureWhapiWebhook} from './whapi-webhook-setup.mjs';
 import {initialState,processInbound} from './flow.mjs';
-import {prepareWeeklyDispatch,weeklyEnabled} from './huella-weekly.mjs';
+import {prepareWeeklyDispatch,prepareUpcomingWeek,weeklyEnabled} from './huella-weekly.mjs';
 import {permittedFamilyPhone,schedulingCapacity} from './huella-enrollment.mjs';
 import {contentModel} from './huella-ai.mjs';
 import {previewIntent,previewPermitted,handlePreviewInbound} from './huella-preview.mjs';
@@ -128,7 +128,13 @@ async function flush(max=20){
  return {sent,failed,cancelled,heldMarketing,estimatedUSD:Number(estimated.toFixed(3)),budgetUSD:cap};
  } finally {flushing=false;}
 }
-async function dispatch(){
+let dispatchInFlight=null;
+function dispatch(){
+ if(dispatchInFlight)return dispatchInFlight;
+ dispatchInFlight=dispatchOnce().finally(()=>{dispatchInFlight=null;});
+ return dispatchInFlight;
+}
+async function dispatchOnce(){
  if(!db.available())return {status:'pending_database'};
  const canSchedule=isMessagingReady(env);
  let scheduled=0,blocked=0;
@@ -144,12 +150,14 @@ async function dispatch(){
     const approved=await permittedFamilyPhone(family.wa_id,{env,db});
     if(!approved)continue;
     processed++;
-    const p=await prepareWeeklyDispatch(family.state,family.wa_id,new Date(),{
-     env,approvedInvited:!isAllowedRecipient(family.wa_id,env)
-    });
+    const options={env,approvedInvited:!isAllowedRecipient(family.wa_id,env)};
+    const now=new Date();
+    const p=await prepareWeeklyDispatch(family.state,family.wa_id,now,options)||
+     await prepareUpcomingWeek(family.state,family.wa_id,now,options);
     if(!p)continue;
     const result=await db.commit(family.wa_id,family.revision,p.eventId,p.updated,p.jobs);
     if(p.generationBlocked)blocked++;
+    else if(result.status==='applied'&&p.prepared)console.info('huella_week_prepared',JSON.stringify({week:p.weekKey}));
     else if(result.status==='applied')scheduled++;
    }catch{blocked++;}
   }
