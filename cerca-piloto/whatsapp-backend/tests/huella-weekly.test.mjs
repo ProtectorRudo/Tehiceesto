@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {generatePremiumWeek,validatePremiumWeek,premiumWeekQuality,deliveryReadiness,partitionDeliverableWeek,completeMissionSlots,contentModel,neutralizeInfantWording,containsInfantHazardInstruction} from '../src/huella-ai.mjs';
-import {mondayOf,weeklyEnabled,prepareWeeklyDispatch,progressSummary,questionText,splitLongMission,WEEKLY_SLOTS} from '../src/huella-weekly.mjs';
+import {generatePremiumWeek,generateReserveWeek,generationFailureCode,validatePremiumWeek,premiumWeekQuality,deliveryReadiness,partitionDeliverableWeek,completeMissionSlots,contentModel,neutralizeInfantWording,containsInfantHazardInstruction} from '../src/huella-ai.mjs';
+import {mondayOf,weeklyEnabled,prepareWeeklyDispatch,prepareUpcomingWeek,progressSummary,questionText,splitLongMission,WEEKLY_SLOTS} from '../src/huella-weekly.mjs';
 import {VERIFIED_STORIES,verifiedStoryFor,formatVerifiedStory} from '../src/huella-sources.mjs';
 import {initialState,processInbound,formatMissions} from '../src/flow.mjs';
 
@@ -599,4 +599,66 @@ test('proactive compact messages keep the playable instructions and omit the obs
  assert.ok(!text.includes(m.observe));
  const dispatched=await prepareWeeklyDispatch(profile(),PHONE,NOW('2026-11-26'),{env:ENV,generate:async()=>({children:fixture().children.map((c,i)=>({name:profile().children[i].name,missions:c.missions})),weekly:fixture().family})});
  assert.ok(dispatched.jobs.every(j=>j.payload.params[1].includes('El propósito')));
+});
+
+test('Sunday preparation has no outgoing jobs and Monday uses the saved premium week without another AI call',async()=>{
+ const s=profile();s.huellaRegisteredDay='2026-11-20';
+ const sunday=new Date('2026-11-30T00:00:00Z');
+ let calls=0;
+ const generate=async(p,key)=>{calls++;assert.equal(key,'2026-11-30');return {children:fixture().children.map((c,i)=>({name:p.children[i].name,missions:c.missions})),weekly:fixture().family};};
+ const prepared=await prepareUpcomingWeek(s,PHONE,sunday,{env:ENV,generate});
+ assert.equal(prepared.prepared,true);assert.equal(prepared.jobs.length,0);
+ assert.equal(prepared.updated.huellaPreparedWeekV3.key,'2026-11-30');
+ assert.equal(await prepareUpcomingWeek(prepared.updated,PHONE,new Date('2026-11-30T00:10:00Z'),{env:ENV,generate}),null);
+ const monday=await prepareWeeklyDispatch(prepared.updated,PHONE,NOW('2026-11-30'),{env:ENV,generate});
+ assert.equal(monday.jobs.length,1);assert.equal(calls,1);
+ assert.equal(monday.updated.huellaPreparedWeekV3,undefined);
+});
+test('Sunday transient timeout is recorded safely, retries only after 30 minutes and caps at two attempts',async()=>{
+ const s=profile();s.huellaRegisteredDay='2026-11-20';
+ let calls=0;const generate=async()=>{calls++;throw Error('huella_ai_timeout');};
+ const first=await prepareUpcomingWeek(s,PHONE,new Date('2026-11-29T23:00:00Z'),{env:ENV,generate});
+ assert.equal(first.generationBlocked,true);assert.equal(first.jobs.length,0);
+ assert.equal(first.updated.huellaLastGenerationErrorV3.code,'huella_ai_timeout');
+ assert.equal(await prepareUpcomingWeek(first.updated,PHONE,new Date('2026-11-29T23:10:00Z'),{env:ENV,generate}),null);
+ const second=await prepareUpcomingWeek(first.updated,PHONE,new Date('2026-11-29T23:30:00Z'),{env:ENV,generate});
+ assert.equal(second.updated.huellaPreparedWeekV3.attempts,2);
+ assert.equal(await prepareUpcomingWeek(second.updated,PHONE,new Date('2026-11-30T00:10:00Z'),{env:ENV,generate}),null);
+ const monday=await prepareWeeklyDispatch(second.updated,PHONE,NOW('2026-11-30'),{env:ENV,generate});
+ assert.equal(monday.jobs.length,1);assert.equal(monday.updated.huellaWeekV2.batch.weekly.source,'curated_safe_alternative');
+ assert.equal(calls,2);assert.equal(monday.updated.huellaWeekV2.generation.recovered,true);
+});
+test('legacy failure from today recovers the family mission without another paid call',async()=>{
+ const s=profile();s.huellaLastGenerationFailureDay='2026-11-23';
+ let calls=0;const generate=async()=>{calls++;throw Error('MUST NOT CALL');};
+ const monday=await prepareWeeklyDispatch(s,PHONE,NOW('2026-11-23'),{env:ENV,generate});
+ assert.equal(calls,0);assert.equal(monday.jobs.length,1);
+ assert.equal(monday.updated.huellaWeekV2.batch.weekly.source,'curated_safe_alternative');
+ assert.equal(await prepareWeeklyDispatch(monday.updated,PHONE,NOW('2026-11-23'),{env:ENV,generate}),null);
+});
+test('recovery keeps the already queued family experience when later generation succeeds',async()=>{
+ const s=profile();let calls=0;
+ const generate=async(p,key)=>{calls++;if(calls===1)throw Error('huella_ai_timeout');
+ return {children:fixture().children.map((c,i)=>({name:p.children[i].name,missions:c.missions})),weekly:fixture().family};};
+ const monday=await prepareWeeklyDispatch(s,PHONE,NOW('2026-11-23'),{env:ENV,generate});
+ const old=monday.updated.huellaWeekV2.batch.weekly;
+ const tuesday=await prepareWeeklyDispatch(monday.updated,PHONE,NOW('2026-11-24'),{env:ENV,generate});
+ assert.equal(tuesday.jobs.length,2);assert.equal(calls,2);
+ assert.deepEqual(tuesday.updated.huellaWeekV2.batch.weekly,old);
+ assert.deepEqual(tuesday.updated.huellaWeekV2.sentSlots,['family','conectar']);
+ assert.equal(tuesday.updated.huellaWeekV2.generation.recovered,false);
+});
+test('recovery content is safe and invalid infant age cannot be bypassed',()=>{
+ const s=profile(),b=generateReserveWeek(s,'2026-11-23');
+ assert.equal(deliveryReadiness(s,{children:b.children.map((c,index)=>({index,missions:c.missions})),family:b.weekly}).ok,true);
+ s.children[0].ageMonths=null;
+ assert.throws(()=>generateReserveWeek(s,'2026-11-23'),/huella_infant_months_missing/);
+ assert.equal(generationFailureCode(Error('huella_ai_http_429')),'huella_ai_http_429');
+ assert.equal(generationFailureCode(Error('secret private content')),'huella_generation_unexpected');
+});
+test('preparation never sends to an unauthorized or stopped family',async()=>{
+ const s=profile();s.huellaRegisteredDay='2026-11-20';const now=new Date('2026-11-29T23:00:00Z');
+ const generate=async()=>{throw Error('MUST NOT CALL');};
+ assert.equal(await prepareUpcomingWeek(s,'5492217654321',now,{env:ENV,generate}),null);
+ s.status='stopped';assert.equal(await prepareUpcomingWeek(s,PHONE,now,{env:ENV,generate}),null);
 });
