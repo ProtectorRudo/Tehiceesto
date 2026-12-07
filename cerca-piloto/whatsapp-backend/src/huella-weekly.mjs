@@ -1,8 +1,8 @@
 import {archiveEditorial,rememberEditorial} from './huella-novelty.mjs';
 import {localClock,tokenKey,isAllowedRecipient} from './scheduler.mjs';
 import {multiFamilyCapacity} from './huella-enrollment.mjs';
-import {familyCycleForDay,FAMILY_CYCLE_SLOTS,daysBetween} from './huella-calendar.mjs';
-import {generatePremiumWeek} from './huella-ai.mjs';
+import {familyCycleForDay,FAMILY_CYCLE_SLOTS,daysBetween,addCalendarDays} from './huella-calendar.mjs';
+import {generatePremiumWeek,generateReserveWeek,generationFailureCode} from './huella-ai.mjs';
 import {verifiedStoryFor,formatVerifiedStory} from './huella-sources.mjs';
 
 const KIND_NAMES={conectar:'CONECTAR',comprender:'COMPRENDER',sembrar:'SEMBRAR'};
@@ -121,6 +121,66 @@ export function weeklyEnabled(env=process.env){
   env.CERCA_SEND_MODE==='test'&&recipients.length===1&&/^[1-9]\d{7,14}$/.test(recipients[0])&&
   (evolution||whapi)&&!!env.OPENAI_API_KEY;
 }
+// Two paid attempts at most per family/week in normal operation; the second
+// can be made after a transient failure, never on every scheduler tick.
+const MAX_ATTEMPTS=2;
+const stamp=state=>tokenKey(JSON.stringify([state.adultRole,state.children,state.monthlyGoal,state.weeklyGoals,state.weeklyReflections,state.feedbackLog]));
+const validBatch=batch=>batch&&Array.isArray(batch.children)&&(batch.weekly||batch.children.some(c=>c.missions?.length));
+const authorized=(state,phone,clock,env,approvedInvited)=>weeklyEnabled(env)&&state.status==='active'&&state.consentAt&&!state.deleted&&
+ (env.CERCA_PROVIDER!=='whapi'||(clock.day>=env.HUELLA_WHAPI_PILOT_START_DAY&&clock.day<=env.HUELLA_WHAPI_PILOT_END_DAY))&&
+ (isAllowedRecipient(phone,env)||(approvedInvited===true&&multiFamilyCapacity(env)>0));
+const retryable=code=>['huella_ai_timeout','huella_ai_transport','huella_ai_incomplete','huella_ai_bad_json','huella_ai_empty','huella_invalid_batch','huella_generation_unexpected'].includes(code)||/^huella_ai_http_(408|429|5[0-9]{2})$/.test(code);
+function noteError(state,key,phase,error,started){
+ const code=generationFailureCode(error);
+ const diagnostic={key,phase,code,elapsedMs:Date.now()-started,at:new Date().toISOString()};
+ state.huellaLastGenerationErrorV3=diagnostic;
+ console.warn('huella_generation_failure',JSON.stringify(diagnostic));
+ return code;
+}
+async function attemptWeek(state,key,generate,env,phase,meta,now){
+ meta.attempts=(meta.attempts||0)+1;meta.lastAttemptAt=now.toISOString();
+ const started=Date.now();
+ try{
+  const batch=await generate(state,key,{env});
+  if(!validBatch(batch))throw Error('huella_invalid_batch');
+  meta.error=null;return batch;
+ }catch(error){meta.error=noteError(state,key,phase,error,started);return null;}
+}
+// Preparation is a separate state transaction: never enqueues a WhatsApp job.
+// Sunday after reflection, retry at least 30 minutes apart, with no paid loop.
+export async function prepareUpcomingWeek(state,phone,now,{env=process.env,generate=generatePremiumWeek,approvedInvited=false}={}){
+ const clock=localClock(now,state.timezone||'America/Argentina/Buenos_Aires');
+ if(!authorized(state,phone,clock,env,approvedInvited)||clock.weekday!=='Sun'||clock.time<'20:00'||clock.time>'23:30')return null;
+ const key=addCalendarDays(clock.day,1);
+ if(!familyCycleForDay(state.huellaRegisteredDay,key)|| (env.CERCA_PROVIDER==='whapi'&&key>env.HUELLA_WHAPI_PILOT_END_DAY))return null;
+ if(state.huellaWeekV2?.key===key)return null;
+ const old=state.huellaPreparedWeekV3;
+ const signature=stamp(state);
+ if(old?.key===key){
+  if(old.batch&&old.signature===signature)return null;
+  if((old.attempts||0)>=MAX_ATTEMPTS|| (old.error&&!retryable(old.error)))return null;
+  if(now.getTime()-Date.parse(old.lastAttemptAt)<30*60000)return null;
+ }
+ const updated=structuredClone(state);archiveEditorial(updated);
+ const meta={key,signature,attempts:old?.key===key?(old.attempts||0):0,lastAttemptAt:null,error:null};
+ const batch=await attemptWeek(updated,key,generate,env,'preparation',meta,now);
+ updated.huellaPreparedWeekV3={...meta,batch};
+ return {updated,jobs:[],weekKey:key,day:clock.day,slot:'preparation',
+  eventId:tokenKey('huella:prepare:'+phone+':'+key+':'+meta.attempts),generationBlocked:!batch,prepared:!!batch};
+}
+function retainSentSlots(previous,next,sentSlots){
+ if(sentSlots.includes('family'))next.weekly=previous.weekly;
+ for(let i=0;i<next.children.length;i++){
+  for(let j=0;j<next.children[i].missions.length;j++){
+   const m=next.children[i].missions[j];
+   if(sentSlots.includes(m.kind)){
+    const old=previous.children[i]?.missions?.find(x=>x.kind===m.kind);
+    if(old)next.children[i].missions[j]=old;
+   }
+  }
+ }
+ return next;
+}
 export async function prepareWeeklyDispatch(state,phone,now,{env=process.env,generate=generatePremiumWeek,storyFor=verifiedStoryFor,approvedInvited=false}={}){
  if(!weeklyEnabled(env))return null;
  const clock=localClock(now,state.timezone||'America/Argentina/Buenos_Aires');
@@ -149,19 +209,37 @@ export async function prepareWeeklyDispatch(state,phone,now,{env=process.env,gen
  const stateCopy=structuredClone(state);
  archiveEditorial(stateCopy);
  if(!stateCopy.huellaWeekV2||stateCopy.huellaWeekV2.key!==key){
-  // Fail CLOSED. A failed model call must never lead to arbitrary fallback content.
-  if(stateCopy.huellaLastGenerationFailureDay===clock.day)return null;
-  let batch;
-  try{
-   batch=await generate(stateCopy,key,{env});
-   if(!batch||!Array.isArray(batch.children)||(!batch.weekly&&!batch.children.some(c=>c.missions?.length)))throw Error('huella_invalid_batch');
-  }catch{
-   // Persist a one-day circuit breaker, never spend repeatedly on every cron tick.
-   stateCopy.huellaLastGenerationFailureDay=clock.day;
-   return {updated:stateCopy,jobs:[],slot,day:clock.day,weekKey:key,
-    eventId:tokenKey('huella:ai-failed:'+phone+':'+clock.day),generationBlocked:true};
+  const prep=stateCopy.huellaPreparedWeekV3;
+  const same=prep?.key===key;
+  const legacyFailure=stateCopy.huellaLastGenerationFailureDay===clock.day;
+  const meta={key,attempts:same?(prep.attempts||0):(legacyFailure?1:0),error:same?prep.error:(legacyFailure?'huella_generation_unexpected':null),lastAttemptAt:same?prep.lastAttemptAt:null};
+  let batch=same&&prep.signature===stamp(stateCopy)?prep.batch:null;
+  if(!batch&&!legacyFailure&&meta.attempts<MAX_ATTEMPTS&&(!meta.error||retryable(meta.error))){
+   batch=await attemptWeek(stateCopy,key,generate,env,'delivery_generation',meta,now);
   }
-  stateCopy.huellaWeekV2={key,batch,sentSlots:[]};
+  let recovered=false;
+  if(!batch){
+   try{batch=generateReserveWeek(stateCopy,key);recovered=true;}
+   catch(error){
+    noteError(stateCopy,key,'reserve',error,Date.now());
+    // Invalid age or unsafe reserve is a real safety blocker, not an editorial one.
+    if(legacyFailure)return null;
+    stateCopy.huellaLastGenerationFailureDay=clock.day;
+    return {updated:stateCopy,jobs:[],slot,day:clock.day,weekKey:key,
+     eventId:tokenKey('huella:ai-failed:'+phone+':'+clock.day),generationBlocked:true};
+   }
+  }
+  stateCopy.huellaWeekV2={key,batch,sentSlots:[],generation:{...meta,recovered,recoveredDay:recovered?clock.day:null}};
+  if(same)delete stateCopy.huellaPreparedWeekV3;
+ }else{
+  const current=stateCopy.huellaWeekV2,meta=current.generation;
+  // A recovered Monday must not condemn the entire week to reserve content.
+  // Try once on a later mission day; never replace already queued experiences.
+  if(meta?.recovered&&meta.recoveredDay<clock.day&&meta.attempts<MAX_ATTEMPTS&&
+    retryable(meta.error)&&['conectar','comprender','sembrar'].includes(slot)&&!current.sentSlots.includes(slot)){
+   const improved=await attemptWeek(stateCopy,key,generate,env,'recovery_upgrade',meta,now);
+   if(improved){current.batch=retainSentSlots(current.batch,improved,current.sentSlots);meta.recovered=false;}
+  }
  }
  if(stateCopy.huellaWeekV2.sentSlots.includes(slot))return null;
  const batch=stateCopy.huellaWeekV2.batch;
