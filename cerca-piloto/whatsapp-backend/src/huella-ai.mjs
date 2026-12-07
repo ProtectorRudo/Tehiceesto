@@ -409,7 +409,7 @@ export async function generatePremiumWeek(state,weekStart,{fetcher=fetch,env=pro
  if(!Array.isArray(state.children)||!state.children.length||state.children.length>6)throw Error('huella_profile_invalid');
  if(state.children.some(c=>!validInfantMonths(c)))throw Error('huella_infant_months_missing');
  const model=contentModel(env);
- const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),150000);timeout.unref?.();
+ const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),300000);timeout.unref?.();
  try{
   const r=await fetcher('https://api.openai.com/v1/responses',{method:'POST',signal:controller.signal,
    headers:{authorization:'Bearer '+env.OPENAI_API_KEY,'content-type':'application/json'},
@@ -418,7 +418,15 @@ export async function generatePremiumWeek(state,weekStart,{fetcher=fetch,env=pro
     text:{format:{type:'json_schema',name:'huella_week_v1',strict:true,schema:WEEK_SCHEMA}}})});
   if(!r.ok)throw Error('huella_ai_http_'+r.status);
   const result=completeMissionSlots({...state,huellaGeneratingWeekKey:weekStart},extract(await r.json()));
-  const children=result.children.map((item,index)=>({
+  return materializeWeek(state,weekStart,result);
+ }catch(error){
+  if(controller.signal.aborted)throw Error('huella_ai_timeout');
+  throw error;
+ }finally{clearTimeout(timeout);}
+}
+
+function materializeWeek(state,weekStart,result){
+ const children=result.children.map((item,index)=>({
    name:state.children[index].name,missions:item.missions.map(m=>({
     ...m,source:m.source||'ai_reviewed',
     foundation:foundationFor(state.children[index].age)
@@ -427,5 +435,19 @@ export async function generatePremiumWeek(state,weekStart,{fetcher=fetch,env=pro
   return {day:weekStart,children,
    weekly:{...result.family,kind:'familiar',source:result.family.source||'ai_reviewed'},
    replaced:result.replaced,withheld:[],editorialWarnings:result.editorialWarnings};
- }finally{clearTimeout(timeout);}
+}
+// Offline recovery uses only the age-specific, previously reviewed editorial reserve.
+export function generateReserveWeek(state,weekStart){
+ if(!Array.isArray(state.children)||!state.children.length||state.children.length>6)throw Error('huella_profile_invalid');
+ if(state.children.some(c=>!validInfantMonths(c)))throw Error('huella_infant_months_missing');
+ return materializeWeek(state,weekStart,completeMissionSlots({...state,huellaGeneratingWeekKey:weekStart},null));
+}
+// Keep diagnostics categorical; never store raw provider bodies, prompts or names.
+export function generationFailureCode(error){
+ const value=String(error?.message||'');
+ if(/^huella_ai_http_[1-5][0-9]{2}$/.test(value))return value;
+ if(['huella_ai_timeout','huella_ai_incomplete','huella_ai_refusal','huella_ai_empty','huella_ai_bad_json','huella_ai_not_configured','huella_profile_invalid','huella_infant_months_missing','huella_invalid_batch','huella_recovery_safety_failure'].includes(value))return value;
+ if(error?.name==='AbortError'||error?.name==='TimeoutError')return 'huella_ai_timeout';
+ if(error instanceof TypeError&&value==='fetch failed')return 'huella_ai_transport';
+ return 'huella_generation_unexpected';
 }
