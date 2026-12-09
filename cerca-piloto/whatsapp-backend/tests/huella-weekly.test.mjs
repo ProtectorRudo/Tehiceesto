@@ -733,3 +733,21 @@ test('weekly growth summary uses confirmed activities only and does not infer pr
  assert.doesNotMatch(result,/presencia afectuosa y sensibilidad/);
  assert.match(result,/no una medición de cambios/);
 });
+
+test('all six new infant alternatives pass the same delivery safety checks, including rotation',async()=>{
+ const {noveltyMissionCandidates}=await import('../src/huella-safe-reserve.mjs');
+ for(const months of [2,6,10]){
+  const s=profile();s.children[0].ageMonths=months;
+  const base=generateReserveWeek(s,'2026-11-23');
+  for(const kind of ['conectar','comprender','sembrar']){
+   const candidates=noveltyMissionCandidates(s.children[0],kind,s.monthlyGoal).filter(m=>m.adultGrowth);
+   assert.ok(candidates.length>=2);
+   for(const m of candidates){
+    const trial={children:base.children.map((c,index)=>({index,missions:structuredClone(c.missions)})),family:base.weekly};
+    trial.children[0].missions[trial.children[0].missions.findIndex(x=>x.kind===kind)]=m;
+    const report=deliveryReadiness(s,trial);
+    assert.equal(report.ok,true,JSON.stringify({title:m.title,hard:report.hard}));
+   }
+  }
+ }
+});
