@@ -378,7 +378,7 @@ const babyPremium={
  adultGrowth:'Practicás notar qué atrae su atención sin decidir de antemano qué debería interesarle. Así aprendés a acompañar sus preferencias y sus pausas sin interpretar una sola mirada como una conclusión.',
  observe:'Recordá una situación de compañía agradable.',ifNo:'Si necesita descansar o alimentarse, terminá la visita.',skill:'no aplica'},
  {title:'La crónica de los sonidos cotidianos',intro:'Juntos van a escuchar el ambiente tranquilo de casa mientras vos le ponés palabras a lo que ocurre naturalmente.',
- setup:'Elegí un espacio tranquilo y una posición segura. No hace falta reproducir ni provocar sonidos.',opening:'«¿Qué historias nos cuenta nuestra casa hoy?»',
+ setup:'Elegí un espacio tranquilo y una posición segura. No hace falta reproducir ni provocar sonidos.',opening:'«¿Qué estamos escuchando en casa hoy?»',
  steps:['Nombrá un sonido cotidiano suave cuando aparezca naturalmente, como un pájaro afuera.','Si prefiere silencio, quedate cerca sin buscar otro sonido. Cerrá con un saludo cariñoso.'],
  example:'«Escuchamos un pajarito; ahora estamos acá tranquilos».',why:'Asociar palabras a sonidos cotidianos ofrece oportunidades de familiaridad con el lenguaje y atención compartida, sin pedir una respuesta.',
  adultGrowth:'Practicás observar el ambiente y reconocer cuándo tu bebé necesita calma en vez de más estímulos. Esa capacidad de ajustar tu acompañamiento es una herramienta de crianza sensible.',
