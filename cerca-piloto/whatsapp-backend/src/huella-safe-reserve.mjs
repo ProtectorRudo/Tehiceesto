@@ -353,6 +353,53 @@ const babyMiddleUnderstand=[
   skill:'no aplica'
  }
 ];
+// Short, playable baby experiences. The adult performs every action; no
+// equipment, forced response, physical challenge or assumed milestone.
+const babyPremium={
+ conectar:[
+ {title:'La radio de nuestra casa',intro:'Hoy hay una radio con una sola persona invitada de honor: tu bebé. Vos sos quien presenta el programa.',
+ setup:'En un momento de calma, sostené a tu bebé de forma segura y cómoda. Usá tu voz habitual, suave.',opening:'«Bienvenidos a nuestra radio: ¡hoy tenemos un programa muy especial!»',
+ steps:['Contale una noticia linda y verdadera de tu día.','Inventá un saludo cantado de una línea con su nombre. Hacé una pausa natural antes de despedirte.'],
+ example:'«Último momento: hoy salió el sol y tenía muchas ganas de verte». Cerrá con el saludo que inventaste.',why:'Escuchar una voz familiar en un momento agradable ofrece oportunidades de cercanía y comunicación temprana. Las pausas dejan lugar a una respuesta espontánea, si aparece.',
+ adultGrowth:'Practicás hacer espacio para tu bebé en tu día y escuchar sin apurarte. La radio convierte tu presencia en un encuentro disfrutado por ambos, en lugar de una actividad que deba producir una respuesta.',
+ observe:'Disfrutá el encuentro sin medir respuestas.',ifNo:'Si necesita atención o descanso, cerrá el programa y priorizá sus cuidados.',skill:'no aplica'},
+ {title:'Una postal hablada de hoy',intro:'Imaginá que le mandás una postal desde este mismo día, pero en vez de escribirla se la contás a tu bebé.',
+ setup:'Compartí el relato con tu bebé en una posición segura y cómoda, con voz tranquila.',opening:'«Querida personita, hoy quiero contarte algo que me hizo feliz.»',
+ steps:['Elegí una escena real que quieras compartir: algo que viste o una pequeña alegría.','Contale qué disfrutaste de esa escena y qué te gusta de tener este rato juntos. Cerrá con un saludo propio.'],
+ example:'«Hoy vi el cielo lleno de nubes. Y ahora mi momento favorito es estar acá con vos».',why:'Tu voz y tus expresiones cariñosas ofrecen una experiencia cotidiana de compañía y familiaridad. El vínculo se nutre de estos intercambios repetidos.',
+ adultGrowth:'Practicás detenerte a reconocer pequeñas alegrías y expresar afecto con tus propias palabras. Vas haciendo de la cercanía un hábito, incluso en días ocupados.',
+ observe:'Quedate con una alegría real.',ifNo:'Si necesita otra cosa, guardá la postal para otro día.',skill:'no aplica'}
+ ],
+ comprender:[
+ {title:'El paseo de las pequeñas maravillas',intro:'Convertite en guía del pequeño mundo de tu bebé. No hay un recorrido obligatorio: lo interesante es acompañar lo que sucede naturalmente.',
+ setup:'Quedate en un lugar familiar, con tu bebé en una posición segura y cómoda. Si ya está en brazos, podés compartir la vista que tengan.',opening:'«Hoy tenemos una visita especial por nuestro pequeño mundo.»',
+ steps:['Nombrá un detalle real que esté a la vista, como la luz de la ventana.','Si su atención cambia espontáneamente, acompañá esa dirección con una palabra o una pausa. Terminá cuando necesite otra cosa.'],
+ example:'«Mirá, qué linda luz». Si prefiere quedarse en calma, no busques otro estímulo: disfrutá ese rato.',why:'Compartir lo que ocurre alrededor ofrece oportunidades de atención compartida y comunicación. Seguir su ritmo respeta que su interés cambia de un momento a otro.',
+ adultGrowth:'Practicás notar qué atrae su atención sin decidir de antemano qué debería interesarle. Así aprendés a acompañar sus preferencias y sus pausas sin interpretar una sola mirada como una conclusión.',
+ observe:'Recordá una situación de compañía agradable.',ifNo:'Si necesita descansar o alimentarse, terminá la visita.',skill:'no aplica'},
+ {title:'La crónica de los sonidos cotidianos',intro:'Juntos van a escuchar el ambiente tranquilo de casa mientras vos le ponés palabras a lo que ocurre naturalmente.',
+ setup:'Elegí un espacio tranquilo y una posición segura. No hace falta reproducir ni provocar sonidos.',opening:'«¿Qué estamos escuchando en casa hoy?»',
+ steps:['Nombrá un sonido cotidiano suave cuando aparezca naturalmente, como un pájaro afuera.','Si prefiere silencio, quedate cerca sin buscar otro sonido. Cerrá con un saludo cariñoso.'],
+ example:'«Escuchamos un pajarito; ahora estamos acá tranquilos».',why:'Asociar palabras a sonidos cotidianos ofrece oportunidades de familiaridad con el lenguaje y atención compartida, sin pedir una respuesta.',
+ adultGrowth:'Practicás observar el ambiente y reconocer cuándo tu bebé necesita calma en vez de más estímulos. Esa capacidad de ajustar tu acompañamiento es una herramienta de crianza sensible.',
+ observe:'Notá qué contexto les resultó cómodo.',ifNo:'Si aparece incomodidad, priorizá la tranquilidad y sus cuidados.',skill:'no aplica'}
+ ],
+ sembrar:[
+ {title:'Nuestro primer programa a dos voces',intro:'Hoy el programa es un pequeño intercambio de voces en el que vos también podés disfrutar del silencio.',
+ setup:'Compartí un momento tranquilo con el bebé despierto y en posición segura, sin materiales.',opening:'«Acá estamos los dos. Yo te cuento un poquito y te escucho.»',
+ steps:['Decí una frase corta sobre lo que están haciendo juntos y hacé una pausa natural.','Si aparece un sonido espontáneo, respondé con cariño a ese sonido; si no, cerrá el momento con tu voz suave.'],
+ example:'«Estamos juntos en casa». Si balbucea, podés responder «Te escucho» o repetir suavemente el sonido.',why:'Alternar tu voz con una pausa ofrece oportunidades de intercambio comunicativo temprano. Responder a sonidos espontáneos ayuda a que la comunicación sea una experiencia compartida.',
+ adultGrowth:'Practicás conversar sin ocupar todo el espacio. Aprender a esperar una respuesta sin exigirla te ayuda a reconocer iniciativas pequeñas y a acompañar la comunicación a su ritmo.',
+ observe:'Disfrutá el intercambio, tenga o no sonidos.',ifNo:'Si necesita un cuidado o descansar, atendé eso primero.',skill:'Intercambio vocal y atención compartida'},
+ {title:'El cuento de lo que pasa acá',intro:'Vas a narrar dos momentos reales de su pequeño mundo como si fueran el comienzo de un cuento familiar.',
+ setup:'En un momento cotidiano de compañía, con tu bebé en una postura segura, usá tu voz natural.',opening:'«Había una vez un día como el de hoy.»',
+ steps:['Contá una acción que hayan compartido de verdad con una frase sencilla.','Agregá una segunda frase sobre lo que pasó después. Dejá una pausa natural y cerrá con cariño.'],
+ example:'«Primero entró la luz por la ventana. Después nos quedamos juntos un ratito», si eso realmente ocurrió.',why:'Escuchar palabras relacionadas con hechos cotidianos ofrece oportunidades de familiaridad con el lenguaje y las secuencias. No hace falta que pueda entender el relato completo.',
+ adultGrowth:'Practicás poner palabras a lo que tu bebé vive y dejar espacio a su atención. Es una manera de incluirlo en la vida cotidiana en lugar de hacer de cada aprendizaje una tarea.',
+ observe:'Valorá el rato compartido.',ifNo:'Si necesita otra cosa, dejá el cuento para otro momento.',skill:'Familiaridad con palabras y secuencias'}
+ ]
+};
+
 function rotatingReserve(options,recent){
  const history=Array.isArray(recent)?recent:[];
  const lastIndex=option=>history.findLastIndex(m=>m?.title===option.title);
@@ -363,9 +410,9 @@ export function curatedMission(child,kind,monthlyGoal,recent=[]){
  if(!allowedKind.has(kind))throw Error('huella_fallback_invalid_kind');
  const stage=stageFor(child);
  let source=missions[stage]?.[kind];
- if(stage==='baby-middle'&&kind==='comprender'){
-  const priorBook=recent.some(m=>/libro|p[aá]gina|imagen/i.test(String(m?.title||'')+' '+String(m?.idea||'')));
-  const options=priorBook?babyMiddleUnderstand:[source,...babyMiddleUnderstand];
+ if(stage==='baby-early'||stage==='baby-middle'){
+  // Prefer the more playful reserve; continue rotating based on prior titles.
+  const options=[...babyPremium[kind],...(stage==='baby-middle'&&kind==='comprender'?babyMiddleUnderstand:[])];
   source=rotatingReserve(options,recent);
  }
  if(!source)throw Error('huella_fallback_missing_stage');
@@ -459,6 +506,7 @@ export function noveltyMissionCandidates(child,kind,monthlyGoal,recent=[]){
  const target=safeText(child?.goal)||safeText(child?.interests?.[0])||safeText(monthlyGoal)||'compartir tiempo';
  const extra=noveltyReserve[Number(child.age)<2?'infant':'older'][kind];
  const alternatives=[curatedMission(child,kind,monthlyGoal,recent),missions[stage]?.[kind],extra];
+ if(stage==='baby-early'||stage==='baby-middle')alternatives.push(...babyPremium[kind]);
  if(stage==='baby-middle'&&kind==='comprender')alternatives.push(...babyMiddleUnderstand);
  return alternatives.filter(Boolean).map(m=>({...structuredClone(m),kind,target,source:'curated_safe_alternative'}));
 }

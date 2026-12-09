@@ -595,7 +595,8 @@ test('proactive compact messages keep the playable instructions and omit the obs
  assert.match(text,/El propósito/);
  for(const field of ['intro','setup','opening','example','ifNo','why'])assert.ok(text.includes(m[field]),field);
  for(const step of m.steps)assert.ok(text.includes(step));
- assert.ok(text.length<missionText('Mayor',m).length);
+ assert.ok(text.length<3400,'growth sections still fit a single message');
+ assert.match(text,/En qué estás creciendo/);
  assert.ok(!text.includes(m.observe));
  const dispatched=await prepareWeeklyDispatch(profile(),PHONE,NOW('2026-11-26'),{env:ENV,generate:async()=>({children:fixture().children.map((c,i)=>({name:profile().children[i].name,missions:c.missions})),weekly:fixture().family})});
  assert.ok(dispatched.jobs.every(j=>j.payload.params[1].includes('El propósito')));
@@ -661,4 +662,92 @@ test('preparation never sends to an unauthorized or stopped family',async()=>{
  const generate=async()=>{throw Error('MUST NOT CALL');};
  assert.equal(await prepareUpcomingWeek(s,'5492217654321',now,{env:ENV,generate}),null);
  s.status='stopped';assert.equal(await prepareUpcomingWeek(s,PHONE,now,{env:ENV,generate}),null);
+});
+
+test('premium model receives concrete baby examples and must return two distinct educational purposes',async()=>{
+ const s=profile();let calls=0;const b=fixture();
+ for(const ch of b.children)for(const m of ch.missions)m.adultGrowth='Practicás escuchar la iniciativa y responder con paciencia en este juego. Cuando dejás espacio para una idea propia, ejercitás una presencia que respeta su ritmo.';
+ b.family.adultGrowth=b.children[0].missions[0].adultGrowth;
+ const out=await generatePremiumWeek(s,'2026-11-23',{env:ENV,fetcher:async(url,opts)=>{
+  calls++;const q=JSON.parse(opts.body),schema=q.text.format.schema;
+  assert.ok(schema.properties.children.items.properties.missions.items.required.includes('adultGrowth'));
+  assert.ok(schema.properties.family.required.includes('adultGrowth'));
+  assert.match(q.instructions,/BEBÉS PREMIUM/);
+  assert.match(q.instructions,/Ejemplo de CONECTAR bebé/);
+  assert.match(q.instructions,/Ejemplo de SEMBRAR niño mayor/);
+  return new Response(JSON.stringify({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(b)}]}]}),{status:200});
+ }});
+ assert.equal(calls,1);
+ assert.equal(out.editorialVersion,4);
+ assert.equal(out.children[0].missions[0].adultGrowth,b.children[0].missions[0].adultGrowth);
+});
+test('weak infant sleeve mechanic is replaced by a safe playful activity, not withheld',()=>{
+ const p=profile(),b=fixture();
+ b.children[0].missions[0].title='El abrazo de las cosquillitas suaves';
+ const result=completeMissionSlots(p,b);
+ assert.equal(result.children[0].missions.length,3);
+ assert.notEqual(result.children[0].missions[0].title,b.children[0].missions[0].title);
+ assert.equal(result.children[0].missions[0].source,'curated_safe_alternative');
+ assert.equal(deliveryReadiness(p,{children:result.children,family:result.family}).ok,true);
+});
+test('previously cached weak baby slots improve before dispatch without a paid call or altering other slots',async()=>{
+ const p=profile(),b=fixture();
+ b.children[0].missions[1].title='Una pausa entre manga y manga';
+ p.adultRole='papá';
+ p.huellaWeekV2={key:'2026-11-23',batch:{children:b.children.map((c,i)=>({name:p.children[i].name,missions:c.missions})),weekly:b.family},sentSlots:['family','conectar','story']};
+ const original=structuredClone(p.huellaWeekV2.batch);
+ let calls=0;
+ const d=await prepareWeeklyDispatch(p,PHONE,NOW('2026-11-26'),{env:ENV,generate:async()=>{calls++;throw Error('unexpected paid call');}});
+ assert.equal(calls,0);
+ assert.equal(d.jobs.length,2);
+ const baby=d.jobs.find(j=>j.payload.params[0]==='Bebé').payload.params[1];
+ assert.doesNotMatch(baby,/Una pausa entre manga y manga/);
+ assert.match(baby,/qué estamos construyendo en Bebé/);
+ assert.match(baby,/En qué estás creciendo como papá/);
+ assert.match(baby,/Hasta 5 minutos/);
+ assert.deepEqual(d.updated.huellaWeekV2.batch.children[1],original.children[1]);
+ assert.deepEqual(d.updated.huellaWeekV2.batch.children[0].missions[0],original.children[0].missions[0]);
+ assert.deepEqual(d.updated.huellaWeekV2.sentSlots,['family','conectar','story','comprender']);
+});
+test('both the premium infant reserve and legacy missions receive a nonclinical growth paragraph',async()=>{
+ const {experienceText}=await import('../src/huella-weekly.mjs');
+ const {safeAdultGrowth}=await import('../src/huella-ai.mjs');
+ const p=profile(),r=generateReserveWeek(p,'2026-11-23');
+ for(const m of r.children[0].missions){
+  const body=experienceText('Bebé',m,{child:p.children[0],adultRole:'mamá'});
+  assert.match(body,/En qué estás creciendo como mamá/);
+  assert.match(body,/Hasta 5 minutos/);
+  assert.ok(m.adultGrowth.length>=80);
+ }
+ const bad={...fixture().children[0].missions[0],adultGrowth:'Ya mejoraste como padre y te garantiza un crecimiento extraordinario para toda la vida si seguís las instrucciones.'};
+ assert.notEqual(safeAdultGrowth(bad,p.children[0]),bad.adultGrowth);
+});
+test('weekly growth summary uses confirmed activities only and does not infer progress',()=>{
+ const p=profile();p.adultRole='papá';
+ p.feedbackLog=[{day:'2026-11-24',childIndex:0,kind:'conectar',answer:'no pude'}];
+ assert.doesNotMatch(progressSummary(p,'2026-11-23'),/En qué estás creciendo/);
+ p.feedbackLog.push({day:'2026-11-26',childIndex:1,kind:'comprender',answer:'hecha'});
+ const result=progressSummary(p,'2026-11-23');
+ assert.match(result,/En qué estás creciendo como papá/);
+ assert.match(result,/escucha sin adelantarte/);
+ assert.doesNotMatch(result,/presencia afectuosa y sensibilidad/);
+ assert.match(result,/no una medición de cambios/);
+});
+
+test('all six new infant alternatives pass the same delivery safety checks, including rotation',async()=>{
+ const {noveltyMissionCandidates}=await import('../src/huella-safe-reserve.mjs');
+ for(const months of [2,6,10]){
+  const s=profile();s.children[0].ageMonths=months;
+  const base=generateReserveWeek(s,'2026-11-23');
+  for(const kind of ['conectar','comprender','sembrar']){
+   const candidates=noveltyMissionCandidates(s.children[0],kind,s.monthlyGoal).filter(m=>m.adultGrowth);
+   assert.ok(candidates.length>=2);
+   for(const m of candidates){
+    const trial={children:base.children.map((c,index)=>({index,missions:structuredClone(c.missions)})),family:base.weekly};
+    trial.children[0].missions[trial.children[0].missions.findIndex(x=>x.kind===kind)]=m;
+    const report=deliveryReadiness(s,trial);
+    assert.equal(report.ok,true,JSON.stringify({title:m.title,hard:report.hard}));
+   }
+  }
+ }
 });

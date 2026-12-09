@@ -2,7 +2,8 @@ import {archiveEditorial,rememberEditorial} from './huella-novelty.mjs';
 import {localClock,tokenKey,isAllowedRecipient} from './scheduler.mjs';
 import {multiFamilyCapacity} from './huella-enrollment.mjs';
 import {familyCycleForDay,FAMILY_CYCLE_SLOTS,daysBetween,addCalendarDays} from './huella-calendar.mjs';
-import {generatePremiumWeek,generateReserveWeek,generationFailureCode} from './huella-ai.mjs';
+import {generatePremiumWeek,generateReserveWeek,generationFailureCode,safeAdultGrowth} from './huella-ai.mjs';
+import {growthHeading,growthSkill,needsInfantEditorialUpgrade} from './huella-growth.mjs';
 import {verifiedStoryFor,formatVerifiedStory} from './huella-sources.mjs';
 
 const KIND_NAMES={conectar:'CONECTAR',comprender:'COMPRENDER',sembrar:'SEMBRAR'};
@@ -67,12 +68,13 @@ export function familyText(m){
 /** Compact proactive WhatsApp experience. Preserve all actionable fields,
  * especially preparation, steps, example and the alternative if needed.
  * Observation remains in the stored mission; it is not a separate assignment. */
-export function experienceText(name,m,{family=false}={}){
+export function experienceText(name,m,{family=false,child=null,adultRole=''}={}){
  const header=family?'🏡 HUELLA · Momento familiar':'🌱 HUELLA · '+name+' · '+KIND_NAMES[m.kind];
  return compact([header,'*'+m.title+'*',m.intro,m.setup,m.opening,
-  steps(m),m.example,'❤️ *El propósito:* '+m.why,
+  steps(m),m.example,'❤️ *El propósito: '+(family?'qué estamos construyendo en familia':'qué estamos construyendo en '+name)+'*\n'+m.why,
+  '🌱 *'+growthHeading(adultRole)+'*\n'+safeAdultGrowth(m,child,{family}),
   ...(m.kind==='sembrar'&&m.skill?['*Habilidad:* '+m.skill]:[]),
-  m.ifNo,family?'⏱ 20 minutos':'⏱ 5–15 minutos'].filter(Boolean).join('\n\n'),false);
+  m.ifNo,family?'⏱ 20 minutos':Number(child?.age)<2&&Number.isInteger(child?.ageMonths)&&child.ageMonths<12?'⏱ Hasta 5 minutos, mientras esté a gusto.':'⏱ 5–15 minutos'].filter(Boolean).join('\n\n'),false);
 }
 export function questionText(state,weekKey){
  const count=(state.children||[]).length;
@@ -93,6 +95,8 @@ export function progressSummary(state,weekKey){
  if(completed.length){
   const names=[...new Set(completed.map(f=>children[f.childIndex]?.name).filter(Boolean))];
   items.push('Registraste '+completed.length+' experiencia(s) realizada(s)'+(names.length?' con '+names.join(' y '):'')+'.');
+  const practiced=[...new Set(completed.map(f=>children[f.childIndex]?growthSkill(f.kind,children[f.childIndex]):null).filter(Boolean))];
+  if(practiced.length)items.push('🌱 *'+growthHeading(state.adultRole)+'*\nLas experiencias que marcaste como realizadas te ofrecieron oportunidades de practicar '+practiced.join('; ')+'. Son acciones de crianza valiosas, no una medición de cambios ni una nota de desempeño.');
  }
  if(skipped.length)items.push('También marcaste '+skipped.length+' que no pudiste realizar. HUELLA no penaliza los días difíciles.');
  if(!feedback.length)items.push('Esta semana todavía no tenemos experiencias registradas. No voy a inventar avances: lo importante es conocer cómo te fue de verdad.');
@@ -248,7 +252,7 @@ export async function prepareWeeklyDispatch(state,phone,now,{env=process.env,gen
  const daily=pilotWhapi?'HUELLA_WHAPI_PILOT':env.EVOLUTION_TEMPLATE_DAILY;
  const weekly=pilotWhapi?'HUELLA_WHAPI_PILOT':env.EVOLUTION_TEMPLATE_WEEKLY;
  if(slot==='family'&&batch.weekly){
-  const messages=splitLongMission(experienceText('Familia',batch.weekly,{family:true}));
+  const messages=splitLongMission(experienceText('Familia',batch.weekly,{family:true,adultRole:stateCopy.adultRole}));
   messages.forEach((body,part)=>jobs.push(tagged('Familia',body,weekly,phone,clock.day,slot,part)));
   if(messages.length)rememberEditorial(stateCopy,null,batch.weekly,clock.day);
  }
@@ -256,11 +260,24 @@ export async function prepareWeeklyDispatch(state,phone,now,{env=process.env,gen
   for(let index=0;index<batch.children.length;index++){
    const child=batch.children[index];
    if(child.name!==stateCopy.children[index]?.name)throw Error('huella_family_mismatch');
-   const mission=child.missions.find(m=>m.kind===slot);
+   let mission=child.missions.find(m=>m.kind===slot);
    // A safety-quarantined mission is absent by design. Preserve the sibling's
    // safe mission, never recreate or silently deliver the quarantined text.
    if(!mission)continue;
-   const messages=splitLongMission(experienceText(child.name,mission));
+   // Older cached weeks must not require another paid generation. Only upgrade
+   // a known weak infant mechanic in the slot that is actually due; preserve
+   // already queued slots, other siblings and all valid original activities.
+   const childProfile=stateCopy.children[index];
+   if(needsInfantEditorialUpgrade(childProfile,mission)){
+    try{
+     const candidate=generateReserveWeek(stateCopy,key).children[index]?.missions.find(m=>m.kind===slot);
+     if(candidate&&!needsInfantEditorialUpgrade(childProfile,candidate)){
+      child.missions[child.missions.indexOf(mission)]=candidate;
+      mission=candidate;
+     }
+    }catch{/* Preserve the original reviewed safe mission; never block for style. */}
+   }
+   const messages=splitLongMission(experienceText(child.name,mission,{child:childProfile,adultRole:stateCopy.adultRole}));
    if(messages.length)rememberEditorial(stateCopy,index,mission,clock.day);
    messages.forEach((body,part)=>jobs.push(tagged(child.name,body,daily,phone,clock.day,slot,
      messages.length===1?index:index+'-'+part)));
