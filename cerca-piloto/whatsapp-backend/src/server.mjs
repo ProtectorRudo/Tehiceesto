@@ -12,6 +12,7 @@ import {prepareWeeklyDispatch,prepareUpcomingWeek,weeklyEnabled} from './huella-
 import {permittedFamilyPhone,schedulingCapacity} from './huella-enrollment.mjs';
 import {contentModel} from './huella-ai.mjs';
 import {generateScheduledFreeWeek} from './huella-free-ai.mjs';
+import {runCreativeTransition} from './huella-transition.mjs';
 import {previewIntent,previewPermitted,handlePreviewInbound} from './huella-preview.mjs';
 import {isQualityPreviewIntent,isRecoveryPreviewIntent,isKaiaRetestPreviewIntent,handleQualityPreviewInbound} from './huella-quality-preview.mjs';
 import {infantReviewIntent,handleInfantReview} from './huella-infant-preview.mjs';
@@ -161,7 +162,7 @@ async function dispatchOnce(){
     const options={env,approvedInvited:!isAllowedRecipient(family.wa_id,env)};
     // Adopt only for the private operator's Whapi pilot; invited families keep
     // their existing engine until separately validated. Current cached week
-    // is preserved, no midweek regeneration or duplicate delivery.
+    // is preserved except the operator-authorized, single-slot transition.
     if(env.CERCA_PROVIDER==='whapi'&&env.CERCA_SEND_MODE==='test'&&isAllowedRecipient(family.wa_id,env)&&env.HUELLA_FREE_ENGINE_DISABLED!=='true'){
      options.generate=async(state,key,opts)=>{
       const previous=await db.labExperienceHistory(family.wa_id,family.id);
@@ -169,6 +170,7 @@ async function dispatchOnce(){
      };
     }
     const now=new Date();
+    if(options.generate&&await runCreativeTransition(family,family.wa_id,now,{env,db,generate:options.generate}))continue;
     const p=await prepareWeeklyDispatch(family.state,family.wa_id,now,options)||
      await prepareUpcomingWeek(family.state,family.wa_id,now,options);
     if(!p)continue;
