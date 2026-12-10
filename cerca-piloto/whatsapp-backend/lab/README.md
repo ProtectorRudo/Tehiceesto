@@ -41,13 +41,21 @@ Entregar únicamente blind.json y ratings.template.json a evaluadores. No compar
 
 Completar todas las notas antes de puntuar; una misión no generada permanece como fracaso. Metas propuestas: 100% seguridad/edad observadas, al menos 90% entusiasmo, al menos 80% cuatro respuestas afirmativas. Los porcentajes de dos casos son orientativos y no autorizan despliegue. Exigir comparación completa, una mejora material sobre A, costos/latencia aceptables y revisión humana. Preferencia de pago declarada no equivale a conversión real.
 
-## Prueba WhatsApp posterior
+## Prueba WhatsApp privada (infraestructura experimental)
 
-No modificar deliveryTime ni cron para hacer una demo. El preview existente está restringido a Evolution; no debe invocarse como si funcionara con Whapi. Diseñar una orden privada e inequívoca, disponible solo para el operador autorizado con consentimiento activo, idempotencia y límite explícito. Una misión de muestra por mensaje, encabezado PRUEBA PRIVADA, sin historial de misiones reales, sin marcar sentSlots, sin sustituir ni reenviar contenido habitual. Usar la cola de salida existente con clave de prueba aislada y confirmar aceptación del proveedor; no interpretar aceptación como lectura. No habilitar este flujo hasta evaluar el laboratorio y probar aislamiento, autorización, reintento e intercalado. Ningún control editorial de la prueba bloqueará las misiones normales; las condiciones de seguridad continúan vigentes.
+El módulo `src/huella-lab-preview.mjs` incorpora una prueba en el piloto existente Whapi. No se cambia el generador normal, horario, cron, historial, ni los slots programados. Solo el número único del operador, en modo test, dentro del período autorizado, con perfil activo y consentimiento vigente, puede iniciar esta prueba. Requiere dos hijos con edad válida. No se amplía el permiso a invitados ni a producción general.
+
+- `PRUEBA HUELLA`: solicita una sola generación semanal con el perfil actual y envía únicamente las dos misiones COMPRENDER, completas e identificadas como muestra privada. Se usa A, B o C en orden aleatorio oculto. El operador decide si solicita otra muestra cuando finaliza la anterior.
+- Tope de tres generaciones por revisión del laboratorio (seis misiones evaluables), sin reintentos pagos automáticos. Un fallo consume el intento. El evento y la reserva son durables; los webhooks duplicados no deben provocar otra llamada. Si cambian perfil o historial, detener la comparación, no mezclar condiciones. Una reserva interrumpida queda detenida para revisión.
+- `PRUEBA HUELLA RESULTADO`: revela la correspondencia A/B/C únicamente una vez terminados los tres intentos. Anotar las cuatro respuestas antes de solicitarla.
+- Se registra solo metadatos de la prueba y uso de tokens en un campo independiente; la cola de salida conserva las muestras como cualquier mensaje de servicio. No se marcan experiencias realizadas ni se modifica el historial editorial normal.
+- No se garantiza que una misión segura sea excelente; se conserva la fuente para distinguir una reserva editorial de una salida de IA. La prueba se apoya en los límites y validaciones actuales y no sustituye una evaluación humana de seguridad.
+
+Esta modalidad emparejada reduce de seis a tres llamadas la comparación inicial de dos hijos; no reemplaza los diez perfiles sintéticos del experimento completo. La habilitación de la infraestructura de prueba en el piloto no equivale a publicar el motor creativo B/C en el calendario. Antes de habilitar, verificar pruebas técnicas, límites y autorización del operador. Los mensajes de prueba son respuestas a su solicitud, no envíos programados.
 
 ## Pendientes
 
-- Correr la prueba real de generación con presupuesto explícito y obtener valoraciones ciegas.
-- Revisar las referencias (especialmente infancia temprana) y ampliar la variedad con evidencia de uso real.
-- Comparar métricas y decidir si se desarrolla el candidato ganador para producción.
-- Implementar y verificar la vista previa Whapi independiente. No hubo envíos ni cambios de horario desde este laboratorio.
+- Ejecutar la prueba privada con el operador y obtener evaluaciones humanas ciegas; confirmar entrega real.
+- Revisar las referencias (especialmente infancia temprana) y ampliar variedad con evidencia de uso real.
+- Comparar las métricas, costos y tiempos; decidir si se desarrolla el candidato ganador para el calendario.
+- Completar la prueba sintética de diez perfiles con presupuesto autorizado antes de cualquier cambio del motor creativo habitual.
