@@ -70,13 +70,13 @@ export function freeContext(state,week,{memory=false,previous=[]}={}){
 }
 export const COMPLETE_SLOTS=[{index:0,kind:'CONECTAR'},{index:1,kind:'CONECTAR'},{index:0,kind:'SEMBRAR'},{index:1,kind:'SEMBRAR'},{index:-1,kind:'FAMILIAR'}];
 export const WEEK_SLOTS=[{index:0,kind:'CONECTAR'},{index:1,kind:'CONECTAR'},{index:0,kind:'COMPRENDER'},{index:1,kind:'COMPRENDER'},{index:0,kind:'SEMBRAR'},{index:1,kind:'SEMBRAR'},{index:-1,kind:'FAMILIAR'}];
-export async function generateFreePair(state,week,{env=process.env,fetcher=fetch,onUsage=()=>{},onDiagnostic=()=>{},complete=false,fullWeek=false,previous=[],scheduled=false}={}){
+export async function generateFreePair(state,week,{env=process.env,fetcher=fetch,onUsage=()=>{},onDiagnostic=()=>{},complete=false,fullWeek=false,previous=[],scheduled=false,onlySembrar=false}={}){
  if(!env.OPENAI_API_KEY)throw Error('huella_ai_not_configured');
  if(!Array.isArray(state.children)||!state.children.length||state.children.length>6||(!scheduled&&state.children.length!==2))throw Error('huella_profile_invalid');
  if(state.children.some(c=>!validInfantMonths(c)))throw Error('huella_infant_months_missing');
- const slots=fullWeek?(scheduled?[...['CONECTAR','COMPRENDER','SEMBRAR'].flatMap(kind=>state.children.map((_,index)=>({index,kind}))),{index:-1,kind:'FAMILIAR'}]:WEEK_SLOTS):complete?COMPLETE_SLOTS:[{index:0,kind:'COMPRENDER'},{index:1,kind:'COMPRENDER'}];
+ const slots=onlySembrar&&scheduled&&fullWeek?state.children.map((_,index)=>({index,kind:'SEMBRAR'})):fullWeek?(scheduled?[...['CONECTAR','COMPRENDER','SEMBRAR'].flatMap(kind=>state.children.map((_,index)=>({index,kind}))),{index:-1,kind:'FAMILIAR'}]:WEEK_SLOTS):complete?COMPLETE_SLOTS:[{index:0,kind:'COMPRENDER'},{index:1,kind:'COMPRENDER'}];
  const schema=(complete||fullWeek)?{type:'object',additionalProperties:false,required:['experiences'],properties:{experiences:{type:'array',items:{type:'object',additionalProperties:false,required:['index','kind','body'],properties:{index:{type:'integer'},kind:{type:'string',enum:fullWeek?['CONECTAR','COMPRENDER','SEMBRAR','FAMILIAR']:['CONECTAR','SEMBRAR','FAMILIAR']},body:{type:'string'}}}}}}:SCHEMA;
- const task=fullWeek?'Prepará todas las experiencias solicitadas: CONECTAR, COMPRENDER y SEMBRAR para cada hijo, más una experiencia FAMILIAR para todos juntos. CONECTAR fortalece el vínculo; COMPRENDER permite conocer su mundo; SEMBRAR invita a practicar una habilidad. Estas son las experiencias que la familia ya recibió. Sorprendela con algo realmente diferente.':complete?'Prepará una experiencia CONECTAR y una SEMBRAR para cada hijo, más una única experiencia FAMILIAR para todos juntos (índice -1). CONECTAR fortalece el vínculo; SEMBRAR ofrece una oportunidad de practicar una habilidad; FAMILIAR invita a compartir como familia.':'Prepará una experiencia COMPRENDER para cada índice de hijo.';
+ const task=onlySembrar&&scheduled&&fullWeek?'Prepará únicamente una experiencia SEMBRAR para cada hijo. SEMBRAR invita a practicar una habilidad. Estas son las experiencias que la familia ya recibió. Sorprendela con algo realmente diferente.':fullWeek?'Prepará todas las experiencias solicitadas: CONECTAR, COMPRENDER y SEMBRAR para cada hijo, más una experiencia FAMILIAR para todos juntos. CONECTAR fortalece el vínculo; COMPRENDER permite conocer su mundo; SEMBRAR invita a practicar una habilidad. Estas son las experiencias que la familia ya recibió. Sorprendela con algo realmente diferente.':complete?'Prepará una experiencia CONECTAR y una SEMBRAR para cada hijo, más una única experiencia FAMILIAR para todos juntos (índice -1). CONECTAR fortalece el vínculo; SEMBRAR ofrece una oportunidad de practicar una habilidad; FAMILIAR invita a compartir como familia.':'Prepará una experiencia COMPRENDER para cada índice de hijo.';
  const context=freeContext(state,week,{memory:fullWeek,previous});
  if(complete||fullWeek){delete context.category;context.requestedExperiences=slots;}
  if(scheduled&&state.mood?.value)context.adultMood=String(state.mood.value).slice(0,40);
@@ -111,12 +111,12 @@ export async function generateFreePair(state,week,{env=process.env,fetcher=fetch
 
 // Production pilot adapter: preserve the scheduler's existing batch contract,
 // but deliver the reviewed original narrative verbatim, not the old formatter.
-export async function generateScheduledFreeWeek(state,week,{env=process.env,fetcher=fetch,previous=[]}={}){
+export async function generateScheduledFreeWeek(state,week,{env=process.env,fetcher=fetch,previous=[],onlySembrar=false}={}){
  const diagnostics=[];let usage=null;
- const pair=await generateFreePair(state,week,{env,fetcher,fullWeek:true,scheduled:true,previous,onDiagnostic:d=>diagnostics.push(d),onUsage:u=>{usage=u;}});
+ const pair=await generateFreePair(state,week,{env,fetcher,fullWeek:true,scheduled:true,previous,onlySembrar,onDiagnostic:d=>diagnostics.push(d),onUsage:u=>{usage=u;}});
  // A wholly failed generation follows the existing bounded recovery policy.
  if(!pair.length)throw Error('huella_invalid_batch');
- const slots=[...['CONECTAR','COMPRENDER','SEMBRAR'].flatMap(kind=>state.children.map((_,index)=>({index,kind}))),{index:-1,kind:'FAMILIAR'}];
+ const slots=onlySembrar?state.children.map((_,index)=>({index,kind:'SEMBRAR'})):[...['CONECTAR','COMPRENDER','SEMBRAR'].flatMap(kind=>state.children.map((_,index)=>({index,kind}))),{index:-1,kind:'FAMILIAR'}];
  let reserve=null;
  if(slots.some(slot=>!pair.some(x=>x.index===slot.index&&x.kind===slot.kind))){
   try{reserve=generateReserveWeek(state,week);}catch(e){diagnostics.push({reason:generationFailureCode(e)});}
@@ -132,7 +132,7 @@ export async function generateScheduledFreeWeek(state,week,{env=process.env,fetc
   }
   return index===-1?reserve?.weekly:reserve?.children?.[index]?.missions?.find(m=>m.kind===kind.toLowerCase());
  };
- const children=state.children.map((c,index)=>({name:c.name,missions:['CONECTAR','COMPRENDER','SEMBRAR'].map(kind=>missionFor(index,kind)).filter(Boolean)}));
- const weekly=missionFor(-1,'FAMILIAR')||null;
+ const children=state.children.map((c,index)=>({name:c.name,missions:(onlySembrar?['SEMBRAR']:['CONECTAR','COMPRENDER','SEMBRAR']).map(kind=>missionFor(index,kind)).filter(Boolean)}));
+ const weekly=onlySembrar?null:missionFor(-1,'FAMILIAR')||null;
  return {day:week,editorialVersion:5,engine:'free-memory-v1',children,weekly,diagnostics,usage,withheld:diagnostics.filter(d=>Number.isInteger(d.index)&&!missionFor(d.index,d.kind)).map(({index,kind,reason})=>({index,kind,reason}))};
 }
