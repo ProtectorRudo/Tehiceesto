@@ -12,7 +12,7 @@ const FIELD='huellaEditorialLabV1';
 const REVISION='20261210-blind-pilot-v1';
 const methods=['A','B','C'];
 const normalized=v=>String(v||'').trim().toLocaleLowerCase('es-AR');
-export const labIntent=t=>['prueba huella','prueba huella resultado','prueba libre','prueba libre completa','prueba semana libre'].includes(normalized(t));
+export const labIntent=t=>['prueba huella','prueba huella resultado','prueba libre','prueba libre completa','prueba semana libre','prueba crecimiento'].includes(normalized(t));
 const active=s=>s?.status==='active'&&!!s.consentAt&&!s.deleted;
 export function labPermitted(phone,env=process.env,now=new Date()){
  const allowed=String(env.CERCA_TEST_WA_IDS||'').split(',').map(s=>s.trim()).filter(Boolean);
@@ -53,11 +53,12 @@ export async function handleLabInbound(m,{db,env=process.env,now=new Date(),gene
  if(!active(s))return 'not_active';
  const event=tokenKey('whatsapp:'+m.id);
  const reply=body=>db.commit(m.phone,row.revision,event,s,[job(body,event+':lab-note',0,m.receivedAt)]).then(r=>r.status);
+ const growthTest=normalized(m.text)==='prueba crecimiento';
  const fullWeek=normalized(m.text)==='prueba semana libre';
  const isComplete=fullWeek||normalized(m.text)==='prueba libre completa';
- const isFree=isComplete||normalized(m.text)==='prueba libre';
- const field=fullWeek?'huellaFreeWeekLabV1':isComplete?'huellaFreeCompleteLabV1':isFree?'huellaFreeCreativeLabV1':FIELD;
- const revision=fullWeek?'20261210-free-week-memory-v1':isComplete?'20261210-free-complete-v1':isFree?'20261210-free-v1':REVISION;
+ const isFree=growthTest||isComplete||normalized(m.text)==='prueba libre';
+ const field=growthTest?'huellaGrowthLabV1':fullWeek?'huellaFreeWeekLabV1':isComplete?'huellaFreeCompleteLabV1':isFree?'huellaFreeCreativeLabV1':FIELD;
+ const revision=growthTest?'20261210-growth-v1':fullWeek?'20261210-free-week-memory-v1':isComplete?'20261210-free-complete-v1':isFree?'20261210-free-v1':REVISION;
  const existing=s[field];
  if(normalized(m.text)==='prueba huella resultado'){
   if(existing?.revision!==REVISION||existing.runs.length!==3||existing.runs.some(r=>r.status==='processing'))return reply('La comparación todavía no terminó. Guardá tus cuatro respuestas por cada misión antes de revelar los métodos.');
@@ -65,7 +66,7 @@ export async function handleLabInbound(m,{db,env=process.env,now=new Date(),gene
  }
  if(!Array.isArray(s.children)||s.children.length!==2||s.children.some(c=>!validInfantMonths(c)))return reply('La prueba acotada requiere dos perfiles completos, incluida la edad en meses de los bebés. No se utilizó IA.');
  if(existing&&existing.revision!==revision)return reply('Hay una comparación anterior. No se inicia otra automáticamente.');
- if([s[FIELD],s.huellaFreeCreativeLabV1,s.huellaFreeCompleteLabV1,s.huellaFreeWeekLabV1].some(l=>l?.runs?.some(r=>r.status==='processing')))return reply('Hay una muestra ya reservada. No se hará otra llamada mientras esté en preparación. Si quedó interrumpida, se revisará sin reintento pago automático.');
+ if([s[FIELD],s.huellaFreeCreativeLabV1,s.huellaFreeCompleteLabV1,s.huellaFreeWeekLabV1,s.huellaGrowthLabV1].some(l=>l?.runs?.some(r=>r.status==='processing')))return reply('Hay una muestra ya reservada. No se hará otra llamada mientras esté en preparación. Si quedó interrumpida, se revisará sin reintento pago automático.');
  if(isFree&&existing?.runs.length>=1)return reply('La prueba libre ya utilizó su único intento. No habrá otra generación automática.');
  if(existing?.runs.length>=3)return reply('Ya se utilizaron las tres generaciones de esta comparación. No habrá otra llamada. Evaluá las muestras y escribí PRUEBA HUELLA RESULTADO cuando hayas anotado tus respuestas.');
  const digest=profileDigest(s);
@@ -75,7 +76,7 @@ export async function handleLabInbound(m,{db,env=process.env,now=new Date(),gene
  next[field]=lab;
  const index=lab.runs.length,method=lab.order[index],runId=tokenKey('lab:'+event);
  lab.runs.push({runId,method,status:'processing',startedAt:now.toISOString()});
- const reserved=await db.commit(m.phone,row.revision,event,next,[job(fullWeek?'🌱 HUELLA · Prueba semana libre. Preparando siete experiencias con memoria de las anteriores. No modifica el calendario.':isComplete?'🌱 HUELLA · Prueba libre completa. Preparando cinco experiencias: CONECTAR, SEMBRAR y FAMILIAR. No modifica el calendario.':isFree?'🌱 HUELLA · Prueba de libertad creativa. Preparando dos experiencias. No modifica el calendario.':'🌱 HUELLA · Prueba privada '+(index+1)+'/3. Preparando dos muestras COMPRENDER. No modifica tu calendario ni registra experiencias realizadas.',event+':lab-ack',0,m.receivedAt)]);
+ const reserved=await db.commit(m.phone,row.revision,event,next,[job(growthTest?'🌱 HUELLA · Prueba de crecimiento. Preparando dos experiencias con el aprendizaje del adulto al final. No modifica el calendario.':fullWeek?'🌱 HUELLA · Prueba semana libre. Preparando siete experiencias con memoria de las anteriores. No modifica el calendario.':isComplete?'🌱 HUELLA · Prueba libre completa. Preparando cinco experiencias: CONECTAR, SEMBRAR y FAMILIAR. No modifica el calendario.':isFree?'🌱 HUELLA · Prueba de libertad creativa. Preparando dos experiencias. No modifica el calendario.':'🌱 HUELLA · Prueba privada '+(index+1)+'/3. Preparando dos muestras COMPRENDER. No modifica tu calendario ni registra experiencias realizadas.',event+':lab-ack',0,m.receivedAt)]);
  if(reserved.status!=='applied')return reserved.status;
  try{await flush(2);}catch{}
  return defer(async()=>{
@@ -86,14 +87,14 @@ export async function handleLabInbound(m,{db,env=process.env,now=new Date(),gene
    if(isFree){
     let pair=[];
     let previous=[];
-    if(fullWeek){
+    if(fullWeek||growthTest){
      // Memory is read only for the authorized current family; do not silently
      // run a novelty experiment without its actual preview history.
      if(typeof db.labExperienceHistory!=='function')throw Error('lab_memory_unavailable');
      previous=await db.labExperienceHistory(m.phone,row.id);
     }
     try{
-     pair=await generateFree(s,lab.week,{env,fetcher,onUsage:u=>{usage=u;},onDiagnostic:d=>diagnostics.push(d),complete:isComplete,fullWeek,previous});
+     pair=await generateFree(s,lab.week,{env,fetcher,onUsage:u=>{usage=u;},onDiagnostic:d=>diagnostics.push(d),complete:isComplete,fullWeek,previous,growthTest});
     }catch(e){
      if(!fullWeek)throw e;
      diagnostics.push({reason:generationFailureCode(e)});
@@ -120,7 +121,7 @@ export async function handleLabInbound(m,{db,env=process.env,now=new Date(),gene
      const child=s.children[entry.index],family=isComplete&&entry.index===-1&&entry.kind==='FAMILIAR';
      if((!child&&!family)||typeof entry.body!=='string'||!entry.body.trim())continue;
      if(isComplete&&!family&&!(fullWeek?['CONECTAR','COMPRENDER','SEMBRAR']:['CONECTAR','SEMBRAR']).includes(entry.kind))continue;
-     const label=fullWeek?'PRUEBA SEMANA LIBRE':isComplete?'PRUEBA LIBRE COMPLETA':'PRUEBA LIBRE';
+     const label=growthTest?'PRUEBA CRECIMIENTO':fullWeek?'PRUEBA SEMANA LIBRE':isComplete?'PRUEBA LIBRE COMPLETA':'PRUEBA LIBRE';
      const body='🧪 *HUELLA · '+label+'*\n\n🌱 HUELLA · '+(family?'Familia':child.name)+' · '+(isComplete?entry.kind:'COMPRENDER')+'\n\n'+(entry.source==='curated_safe_alternative'?'_Alternativa editorial segura (recuperación de una misión faltante)._\n\n':'')+entry.body;
      if(body.length<=3900)result.push({body,source:entry.source||'ai_free_reviewed',index:entry.index,kind:entry.kind||'COMPRENDER'});
      else diagnostics.push({index:entry.index,kind:entry.kind,reason:'transport_length'});
@@ -146,7 +147,7 @@ export async function handleLabInbound(m,{db,env=process.env,now=new Date(),gene
    const updated=structuredClone(live),run=updated[field].runs[index];
    const usable=fresh(m.receivedAt,clock())&&profileDigest(live)===digest;
    if(!usable){result=[];error='lab_context_changed_or_expired';}
-   Object.assign(run,{status:error?'failed':'ready',error,usage,sources:result.map(x=>x.source),...(fullWeek?{diagnostics,slots:result.map(({index,kind,source})=>({index,kind,source}))}:{}),finishedAt:clock().toISOString()});
+   Object.assign(run,{status:error?'failed':'ready',error,usage,sources:result.map(x=>x.source),...((fullWeek||growthTest)?{diagnostics,slots:result.map(({index,kind,source})=>({index,kind,source}))}:{}),finishedAt:clock().toISOString()});
    const done=tokenKey('lab-result:'+runId);
    const jobs=usable?result.map((x,i)=>job(x.body,done,i,m.receivedAt)):[];
    if(usable&&fullWeek&&!error&&result.some(x=>x.source==='curated_safe_alternative'))jobs.push(job('La semana incluye alternativas editoriales seguras identificadas en cada mensaje. No se realizó otra llamada paga.',done,result.length,m.receivedAt));
