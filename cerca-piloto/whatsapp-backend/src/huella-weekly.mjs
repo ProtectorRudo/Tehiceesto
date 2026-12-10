@@ -73,9 +73,9 @@ export function experienceText(name,m,{family=false,child=null,adultRole=''}={})
  if(typeof m.freeBody==='string')return compact(header+'\n\n'+m.freeBody,false);
  return compact([header,'*'+m.title+'*',m.intro,m.setup,m.opening,
   steps(m),m.example,'❤️ *El propósito: '+(family?'qué estamos construyendo en familia':'qué estamos construyendo en '+name)+'*\n'+m.why,
-  '🌱 *'+growthHeading(adultRole)+'*\n'+safeAdultGrowth(m,child,{family}),
   ...(m.kind==='sembrar'&&m.skill?['*Habilidad:* '+m.skill]:[]),
-  m.ifNo,family?'⏱ 20 minutos':Number(child?.age)<2&&Number.isInteger(child?.ageMonths)&&child.ageMonths<12?'⏱ Hasta 5 minutos, mientras esté a gusto.':'⏱ 5–15 minutos'].filter(Boolean).join('\n\n'),false);
+  m.ifNo,family?'⏱ 20 minutos':Number(child?.age)<2&&Number.isInteger(child?.ageMonths)&&child.ageMonths<12?'⏱ Hasta 5 minutos, mientras esté a gusto.':'⏱ 5–15 minutos',
+  '🌱 *'+growthHeading(adultRole)+'*\n'+safeAdultGrowth(m,child,{family})].filter(Boolean).join('\n\n'),false);
 }
 export function questionText(state,weekKey){
  const count=(state.children||[]).length;
