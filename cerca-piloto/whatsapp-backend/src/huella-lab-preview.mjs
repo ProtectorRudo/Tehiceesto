@@ -12,7 +12,7 @@ const FIELD='huellaEditorialLabV1';
 const REVISION='20261210-blind-pilot-v1';
 const methods=['A','B','C'];
 const normalized=v=>String(v||'').trim().toLocaleLowerCase('es-AR');
-export const labIntent=t=>['prueba huella','prueba huella resultado','prueba libre'].includes(normalized(t));
+export const labIntent=t=>['prueba huella','prueba huella resultado','prueba libre','prueba libre completa'].includes(normalized(t));
 const active=s=>s?.status==='active'&&!!s.consentAt&&!s.deleted;
 export function labPermitted(phone,env=process.env,now=new Date()){
  const allowed=String(env.CERCA_TEST_WA_IDS||'').split(',').map(s=>s.trim()).filter(Boolean);
@@ -53,9 +53,10 @@ export async function handleLabInbound(m,{db,env=process.env,now=new Date(),gene
  if(!active(s))return 'not_active';
  const event=tokenKey('whatsapp:'+m.id);
  const reply=body=>db.commit(m.phone,row.revision,event,s,[job(body,event+':lab-note',0,m.receivedAt)]).then(r=>r.status);
- const isFree=normalized(m.text)==='prueba libre';
- const field=isFree?'huellaFreeCreativeLabV1':FIELD;
- const revision=isFree?'20261210-free-v1':REVISION;
+ const isComplete=normalized(m.text)==='prueba libre completa';
+ const isFree=isComplete||normalized(m.text)==='prueba libre';
+ const field=isComplete?'huellaFreeCompleteLabV1':isFree?'huellaFreeCreativeLabV1':FIELD;
+ const revision=isComplete?'20261210-free-complete-v1':isFree?'20261210-free-v1':REVISION;
  const existing=s[field];
  if(normalized(m.text)==='prueba huella resultado'){
   if(existing?.revision!==REVISION||existing.runs.length!==3||existing.runs.some(r=>r.status==='processing'))return reply('La comparación todavía no terminó. Guardá tus cuatro respuestas por cada misión antes de revelar los métodos.');
@@ -63,7 +64,7 @@ export async function handleLabInbound(m,{db,env=process.env,now=new Date(),gene
  }
  if(!Array.isArray(s.children)||s.children.length!==2||s.children.some(c=>!validInfantMonths(c)))return reply('La prueba acotada requiere dos perfiles completos, incluida la edad en meses de los bebés. No se utilizó IA.');
  if(existing&&existing.revision!==revision)return reply('Hay una comparación anterior. No se inicia otra automáticamente.');
- if([s[FIELD],s.huellaFreeCreativeLabV1].some(l=>l?.runs?.some(r=>r.status==='processing')))return reply('Hay una muestra ya reservada. No se hará otra llamada mientras esté en preparación. Si quedó interrumpida, se revisará sin reintento pago automático.');
+ if([s[FIELD],s.huellaFreeCreativeLabV1,s.huellaFreeCompleteLabV1].some(l=>l?.runs?.some(r=>r.status==='processing')))return reply('Hay una muestra ya reservada. No se hará otra llamada mientras esté en preparación. Si quedó interrumpida, se revisará sin reintento pago automático.');
  if(isFree&&existing?.runs.length>=1)return reply('La prueba libre ya utilizó su único intento. No habrá otra generación automática.');
  if(existing?.runs.length>=3)return reply('Ya se utilizaron las tres generaciones de esta comparación. No habrá otra llamada. Evaluá las muestras y escribí PRUEBA HUELLA RESULTADO cuando hayas anotado tus respuestas.');
  const digest=profileDigest(s);
@@ -73,7 +74,7 @@ export async function handleLabInbound(m,{db,env=process.env,now=new Date(),gene
  next[field]=lab;
  const index=lab.runs.length,method=lab.order[index],runId=tokenKey('lab:'+event);
  lab.runs.push({runId,method,status:'processing',startedAt:now.toISOString()});
- const reserved=await db.commit(m.phone,row.revision,event,next,[job(isFree?'🌱 HUELLA · Prueba de libertad creativa. Preparando dos experiencias. No modifica el calendario.':'🌱 HUELLA · Prueba privada '+(index+1)+'/3. Preparando dos muestras COMPRENDER. No modifica tu calendario ni registra experiencias realizadas.',event+':lab-ack',0,m.receivedAt)]);
+ const reserved=await db.commit(m.phone,row.revision,event,next,[job(isComplete?'🌱 HUELLA · Prueba libre completa. Preparando cinco experiencias: CONECTAR, SEMBRAR y FAMILIAR. No modifica el calendario.':isFree?'🌱 HUELLA · Prueba de libertad creativa. Preparando dos experiencias. No modifica el calendario.':'🌱 HUELLA · Prueba privada '+(index+1)+'/3. Preparando dos muestras COMPRENDER. No modifica tu calendario ni registra experiencias realizadas.',event+':lab-ack',0,m.receivedAt)]);
  if(reserved.status!=='applied')return reserved.status;
  try{await flush(2);}catch{}
  return defer(async()=>{
@@ -82,11 +83,13 @@ export async function handleLabInbound(m,{db,env=process.env,now=new Date(),gene
    const liveBefore=await db.family(m.phone);
    if(!active(liveBefore?.state)||!labPermitted(m.phone,env,clock())||liveBefore.state[field]?.runs[index]?.runId!==runId||profileDigest(liveBefore.state)!==digest)throw Error('lab_cancelled');
    if(isFree){
-    const pair=await generateFree(s,lab.week,{env,fetcher,onUsage:u=>{usage=u;}});
+    const pair=await generateFree(s,lab.week,{env,fetcher,onUsage:u=>{usage=u;},complete:isComplete});
     for(const entry of pair){
-     const child=s.children[entry.index];
-     if(!child||typeof entry.body!=='string'||!entry.body.trim())continue;
-     const body='🧪 *HUELLA · PRUEBA LIBRE*\n\n🌱 HUELLA · '+child.name+' · COMPRENDER\n\n'+entry.body;
+     const child=s.children[entry.index],family=isComplete&&entry.index===-1&&entry.kind==='FAMILIAR';
+     if((!child&&!family)||typeof entry.body!=='string'||!entry.body.trim())continue;
+     if(isComplete&&!family&&!['CONECTAR','SEMBRAR'].includes(entry.kind))continue;
+     const label=isComplete?'PRUEBA LIBRE COMPLETA':'PRUEBA LIBRE';
+     const body='🧪 *HUELLA · '+label+'*\n\n🌱 HUELLA · '+(family?'Familia':child.name)+' · '+(isComplete?entry.kind:'COMPRENDER')+'\n\n'+entry.body;
      if(body.length<=3900)result.push({body,source:entry.source||'ai_free_reviewed'});
     }
    }else{
@@ -100,7 +103,7 @@ export async function handleLabInbound(m,{db,env=process.env,now=new Date(),gene
     result.push({body,source:mission.source||'unknown'});
    }
    }
-   if(result.length!==s.children.length)error='lab_partial';
+   if(result.length!==(isComplete?5:s.children.length))error='lab_partial';
   }catch(e){error=e.message==='lab_cancelled'?'lab_cancelled':generationFailureCode(e);}
   // Preserve any safe sibling sample. Never deliver after withdrawal, changed
   // profile, or expired service window. Never overwrite a concurrent live update.

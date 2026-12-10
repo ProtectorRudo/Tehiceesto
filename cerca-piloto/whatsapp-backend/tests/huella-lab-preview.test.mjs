@@ -107,3 +107,35 @@ test('free trial cannot overlap an active comparison or run after withdrawal',as
  db.change(s=>{s.deleted=true;s.status='inactive';});
  assert.equal(await work(),'cancelled');
 });
+
+test('complete free trial generates five correctly routed independent text bodies with one call',async()=>{
+ const slots=[{index:0,kind:'CONECTAR'},{index:1,kind:'CONECTAR'},{index:0,kind:'SEMBRAR'},{index:1,kind:'SEMBRAR'},{index:-1,kind:'FAMILIAR'}];
+ const experiences=slots.map(x=>({...x,body:'Una propuesta para compartir con alegría.'}));
+ let calls=0;
+ const pair=await generateFreePair(profile(),'2026-12-07',{complete:true,env:ENV,fetcher:async(url,opts)=>{
+  calls++;const q=JSON.parse(opts.body);
+  assert.ok(q.instructions.startsWith(FREE_PROMPT));
+  assert.deepEqual(JSON.parse(q.input).requestedExperiences,slots);
+  assert.equal(q.store,false);
+  return new Response(JSON.stringify({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({experiences})}]}]}));
+ }});
+ assert.equal(calls,1);assert.deepEqual(pair.map(({index,kind,body})=>({index,kind,body})),experiences);
+});
+test('complete free trial rejects unsafe family activity and retains other safe experiences',async()=>{
+ const experiences=[{index:0,kind:'CONECTAR',body:'Inventen un cuento juntos.'},{index:-1,kind:'FAMILIAR',body:'Dale una bolsa de plástico al bebé para jugar.'}];
+ const result=await generateFreePair(profile(),'2026-12-07',{complete:true,env:ENV,fetcher:async()=>new Response(JSON.stringify({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({experiences})}]}]}))});
+ assert.equal(result.length,1);assert.equal(result[0].kind,'CONECTAR');
+});
+test('complete free trial has one independent attempt, five WhatsApp messages and no scheduling changes',async()=>{
+ const db=fakeDb();let calls=0;
+ await handleLabInbound(msg('free0','PRUEBA LIBRE'),{...opts(db),generateFree:async()=>[{index:0,body:'Una experiencia juntos.'},{index:1,body:'Una experiencia con el bebé.'}]});
+ const before=db.read();
+ const config={...opts(db),generateFree:async(s,w,{complete})=>{assert.equal(complete,true);calls++;return [{index:0,kind:'CONECTAR'},{index:1,kind:'CONECTAR'},{index:0,kind:'SEMBRAR'},{index:1,kind:'SEMBRAR'},{index:-1,kind:'FAMILIAR'}].map(x=>({...x,body:'Una experiencia original para compartir.'}));}};
+ assert.ok(labIntent('PRUEBA LIBRE COMPLETA'));
+ await handleLabInbound(msg('full','PRUEBA LIBRE COMPLETA'),config);
+ await handleLabInbound(msg('full2','PRUEBA LIBRE COMPLETA'),config);
+ assert.equal(calls,1);
+ const after=db.read();assert.equal(after.huellaFreeCompleteLabV1.runs[0].status,'ready');delete after.huellaFreeCompleteLabV1;assert.deepEqual(after,before);
+ const messages=db.jobs.filter(j=>j.payload.body.includes('*HUELLA · PRUEBA LIBRE COMPLETA*'));assert.equal(messages.length,5);
+ assert.equal(messages.filter(j=>j.payload.body.includes('Familia · FAMILIAR')).length,1);
+});
