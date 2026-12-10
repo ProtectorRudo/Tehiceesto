@@ -100,7 +100,7 @@ export async function generateFreePair(state,week,{env=process.env,fetcher=fetch
    if(matches.length!==1)return missing(matches.length?'duplicate_slot':'missing_slot');
    const body=matches[0].body;
    if(typeof body!=='string'||!body.trim())return missing('empty_body');
-   if(body.length>3700)return missing('transport_length');
+   if(body.length>(scheduled?3000:3700))return missing('transport_length');
    const children=index===-1?state.children:[state.children[index]];
    if(children.some(child=>!freeExperienceSafe(child,body)))return missing('safety_guard');
    return [{index,...((complete||fullWeek)?{kind}:{}),body:body.trim(),source:'ai_free_reviewed'}];
