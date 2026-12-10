@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {labIntent,labPermitted,handleLabInbound,pairedTransport} from '../src/huella-lab-preview.mjs';
 import {generateReserveWeek} from '../src/huella-ai.mjs';
+import {FREE_PROMPT,freeContext,generateFreePair} from '../src/huella-free-ai.mjs';
 const PHONE='5492211234567',NOW=new Date('2026-12-10T15:00:00Z');
 const ENV={CERCA_PROVIDER:'whapi',CERCA_SEND_MODE:'test',CERCA_TEST_WA_IDS:PHONE,HUELLA_WEEKLY_V2_ENABLED:'true',HUELLA_SOLO_PILOT_ENABLED:'true',HUELLA_WHAPI_SCHEDULED_ALLOWED:'true',HUELLA_WHAPI_PILOT_START_DAY:'2026-11-30',HUELLA_WHAPI_PILOT_END_DAY:'2026-12-30',WHAPI_TOKEN:'x'.repeat(32),WHAPI_WEBHOOK_SECRET:'y'.repeat(40),WHAPI_CHANNEL_ID:'fake-channel',OPENAI_API_KEY:'fake'};
 const profile=()=>({status:'active',consentAt:'2026-11-20',adultRole:'papá',deliveryTime:'08:00',children:[{name:'Mayor',age:9,interests:['dibujar'],goal:'escuchar sus ideas'},{name:'Bebé',age:0,ageMonths:6,interests:['voces'],goal:'atender sus señales'}],monthlyGoal:'compartir momentos',history:[],feedbackLog:[],huellaWeekV2:{key:'2026-12-07',sentSlots:['conectar','comprender']},huellaPreparedWeekV3:{key:'2026-12-14'}});
@@ -64,4 +65,45 @@ test('paired instructions keep one call and both stage references, A unchanged',
   await pairedTransport(method,s,async(u,o)=>{count++;const q=JSON.parse(o.body);assert.equal(q.store,false);assert.equal(q.max_output_tokens,12000);if(method==='A')assert.equal(o.body,original);if(method==='C'){assert.match(q.instructions,/Un documental sobre vos/);assert.match(q.instructions,/Las noticias de mi mundo/);}return new Response('{}');})('mock',{body:original});
  }
  assert.equal(count,3);
+});
+
+test('free creative prompt is independent, two text bodies without fixed steps or editorial substitutions',async()=>{
+ const s=profile();s.adultName='Privado';s.children[0].goal='escuchar a Mayor sin apuro';s.children[1].interests=['voces','Privado','123456789'];
+ const context=freeContext(s,'2026-12-07');assert.equal(context.children.length,2);
+ assert.ok(!JSON.stringify(context).includes('Mayor'));assert.ok(!JSON.stringify(context).includes('Privado'));assert.ok(!JSON.stringify(context).includes('123456789'));
+ const original=['Inventen un noticiero de historias increíbles. Cada uno puede aportar su propio titular. Escucharse les permite descubrir lo que disfrutan.','Cantá una canción suave con tu bebé en una postura cómoda y segura. Compartir ese momento abre oportunidades de comunicación; vos practicás disfrutar sin apurarte.'];
+ let calls=0;
+ const pair=await generateFreePair(s,'2026-12-07',{env:ENV,fetcher:async(url,opts)=>{
+  calls++;const q=JSON.parse(opts.body);assert.equal(q.model,'gpt-6.2-sol');assert.equal(q.store,false);assert.ok(q.instructions.startsWith(FREE_PROMPT));
+  assert.deepEqual(Object.keys(q.text.format.schema.properties.experiences.items.properties),['index','body']);
+  assert.ok(!q.instructions.includes('cinco premisas'));assert.ok(!q.input.includes('Mayor'));
+  return new Response(JSON.stringify({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({experiences:original.map((body,index)=>({index,body}))})}]}]}));
+ }});
+ assert.equal(calls,1);assert.deepEqual(pair.map(x=>x.body),original);
+});
+test('free creative preview withholds a dangerous infant proposal without replacing safe sibling',async()=>{
+ const pair=await generateFreePair(profile(),'2026-12-07',{env:ENV,fetcher:async()=>new Response(JSON.stringify({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({experiences:[{index:0,body:'Inventen juntos una historia.'},{index:1,body:'Dale una bolsa de plástico para jugar.'}]})}]}]}))});
+ assert.equal(pair.length,1);assert.equal(pair[0].index,0);
+});
+test('one free trial, its own record, no A/B/C mutation or scheduling effects',async()=>{
+ const db=fakeDb();let calls=0;
+ await handleLabInbound(msg('a'),opts(db));
+ const before=db.read();
+ const config={...opts(db),generateFree:async()=>{calls++;return [{index:0,body:'Experiencia creativa para el mayor.'},{index:1,body:'Una canción compartida con el bebé.'}];}};
+ assert.equal(labIntent('PRUEBA LIBRE'),true);
+ await handleLabInbound(msg('free','PRUEBA LIBRE'),config);
+ await handleLabInbound(msg('free','PRUEBA LIBRE'),config);
+ await handleLabInbound(msg('free2','PRUEBA LIBRE'),config);
+ assert.equal(calls,1);
+ const after=db.read();assert.equal(after.huellaFreeCreativeLabV1.runs[0].status,'ready');delete after.huellaFreeCreativeLabV1;
+ assert.deepEqual(after,before);
+ assert.equal(db.jobs.filter(j=>j.payload.body.includes('*HUELLA · PRUEBA LIBRE*')).length,2);
+});
+test('free trial cannot overlap an active comparison or run after withdrawal',async()=>{
+ const db=fakeDb();let work,calls=0;
+ await handleLabInbound(msg('a'),{...opts(db),defer:fn=>{work=fn;return 'applied';}});
+ await handleLabInbound(msg('b','PRUEBA LIBRE'),{...opts(db),generateFree:async()=>{calls++;return [];}});
+ assert.equal(calls,0);assert.equal(db.read().huellaFreeCreativeLabV1,undefined);
+ db.change(s=>{s.deleted=true;s.status='inactive';});
+ assert.equal(await work(),'cancelled');
 });
