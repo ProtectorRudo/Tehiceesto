@@ -34,6 +34,11 @@ export function makePgDb(env=process.env, {poolFactory}={}) {
    available:()=>Boolean(url),
    async ping(){await sql('select 1 as ok');return true;},
    async family(phone){return (await sql('select id,revision,state from cerca.families where wa_id=$1 limit 1',[phone]))[0]||null;},
+   // Accepted private experience messages only, for the same family and phone.
+   // Never read inbound messages, other families, or unrelated services.
+   async labExperienceHistory(phone,familyId){
+     return await sql("select payload->>'body' as body from cerca.outbox where family_id=$1 and wa_id=$2 and status='sent' and provider_message_id is not null and channel='service' and payload->>'body' like '🧪 %HUELLA · PRUEBA%' order by sent_at desc limit 60",[familyId,phone]);
+   },
    async isInvited(phone,limit){
      const cap=Number(limit);
      if(!/^[1-9]\d{7,14}$/.test(String(phone))||
