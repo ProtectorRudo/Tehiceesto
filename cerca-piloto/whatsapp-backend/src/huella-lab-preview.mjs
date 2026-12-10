@@ -63,7 +63,7 @@ export async function handleLabInbound(m,{db,env=process.env,now=new Date(),gene
  }
  if(!Array.isArray(s.children)||s.children.length!==2||s.children.some(c=>!validInfantMonths(c)))return reply('La prueba acotada requiere dos perfiles completos, incluida la edad en meses de los bebés. No se utilizó IA.');
  if(existing&&existing.revision!==revision)return reply('Hay una comparación anterior. No se inicia otra automáticamente.');
- if(existing?.runs.some(r=>r.status==='processing'))return reply('Hay una muestra ya reservada. No se hará otra llamada mientras esté en preparación. Si quedó interrumpida, se revisará sin reintento pago automático.');
+ if([s[FIELD],s.huellaFreeCreativeLabV1].some(l=>l?.runs?.some(r=>r.status==='processing')))return reply('Hay una muestra ya reservada. No se hará otra llamada mientras esté en preparación. Si quedó interrumpida, se revisará sin reintento pago automático.');
  if(isFree&&existing?.runs.length>=1)return reply('La prueba libre ya utilizó su único intento. No habrá otra generación automática.');
  if(existing?.runs.length>=3)return reply('Ya se utilizaron las tres generaciones de esta comparación. No habrá otra llamada. Evaluá las muestras y escribí PRUEBA HUELLA RESULTADO cuando hayas anotado tus respuestas.');
  const digest=profileDigest(s);
