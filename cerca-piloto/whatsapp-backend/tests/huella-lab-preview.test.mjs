@@ -202,3 +202,18 @@ test('week trial does not call model when delivered memory is unavailable',async
  await handleLabInbound(msg('week','PRUEBA SEMANA LIBRE'),{...opts(db),generateFree:async()=>{calls++;return [];}});
  assert.equal(calls,0);assert.equal(db.read().huellaFreeWeekLabV1.runs[0].error,'lab_memory_unavailable');
 });
+
+test('growth preview uses a distinct private single attempt and remembers prior experiments',async()=>{
+ const db=fakeDb(),before=db.read();let calls=0;
+ db.labExperienceHistory=async(phone)=>{assert.equal(phone,PHONE);return [{body:'🧪 *HUELLA · PRUEBA LIBRE*\n\n🌱 HUELLA · Mayor · COMPRENDER\n\nUn restaurante de animales.'}];};
+ const config={...opts(db),generateFree:async(s,w,{growthTest,previous})=>{
+ assert.equal(growthTest,true);assert.equal(previous.length,1);calls++;
+ return [0,1].map(index=>({index,body:'Una experiencia.\n\n❤️ *Qué estamos favoreciendo en su desarrollo*\nUna ocasión para explorar.\n\n🌱 *¿En qué estás creciendo como papá?*\nPracticás escuchar con calma.',source:'ai_free_reviewed'}));
+ }};
+ assert.ok(labIntent('PRUEBA CRECIMIENTO'));
+ await handleLabInbound(msg('growth','PRUEBA CRECIMIENTO'),config);
+ await handleLabInbound(msg('growth2','PRUEBA CRECIMIENTO'),config);
+ assert.equal(calls,1);
+ const after=db.read();assert.equal(after.huellaGrowthLabV1.runs[0].status,'ready');delete after.huellaGrowthLabV1;assert.deepEqual(after,before);
+ assert.equal(db.jobs.filter(j=>j.payload.body.includes('*HUELLA · PRUEBA CRECIMIENTO*')).length,2);
+});
