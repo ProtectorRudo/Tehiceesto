@@ -2,7 +2,7 @@ import {archiveEditorial,rememberEditorial} from './huella-novelty.mjs';
 import {localClock,tokenKey,isAllowedRecipient} from './scheduler.mjs';
 import {multiFamilyCapacity} from './huella-enrollment.mjs';
 import {familyCycleForDay,FAMILY_CYCLE_SLOTS,daysBetween,addCalendarDays} from './huella-calendar.mjs';
-import {generatePremiumWeek,generateReserveWeek,generationFailureCode,safeAdultGrowth} from './huella-ai.mjs';
+import {generatePremiumWeek,generateReserveWeek,generationFailureCode,safeAdultGrowth,freeExperienceSafe} from './huella-ai.mjs';
 import {growthHeading,growthSkill,needsInfantEditorialUpgrade} from './huella-growth.mjs';
 import {verifiedStoryFor,formatVerifiedStory} from './huella-sources.mjs';
 
@@ -70,6 +70,7 @@ export function familyText(m){
  * Observation remains in the stored mission; it is not a separate assignment. */
 export function experienceText(name,m,{family=false,child=null,adultRole=''}={}){
  const header=family?'🏡 HUELLA · Momento familiar':'🌱 HUELLA · '+name+' · '+KIND_NAMES[m.kind];
+ if(typeof m.freeBody==='string')return compact(header+'\n\n'+m.freeBody,false);
  return compact([header,'*'+m.title+'*',m.intro,m.setup,m.opening,
   steps(m),m.example,'❤️ *El propósito: '+(family?'qué estamos construyendo en familia':'qué estamos construyendo en '+name)+'*\n'+m.why,
   '🌱 *'+growthHeading(adultRole)+'*\n'+safeAdultGrowth(m,child,{family}),
@@ -252,9 +253,15 @@ export async function prepareWeeklyDispatch(state,phone,now,{env=process.env,gen
  const daily=pilotWhapi?'HUELLA_WHAPI_PILOT':env.EVOLUTION_TEMPLATE_DAILY;
  const weekly=pilotWhapi?'HUELLA_WHAPI_PILOT':env.EVOLUTION_TEMPLATE_WEEKLY;
  if(slot==='family'&&batch.weekly){
-  const messages=splitLongMission(experienceText('Familia',batch.weekly,{family:true,adultRole:stateCopy.adultRole}));
+  let mission=batch.weekly;
+  if(typeof mission.freeBody==='string'&&!stateCopy.children.every(c=>freeExperienceSafe(c,mission.freeBody))){
+   try{mission=generateReserveWeek(stateCopy,key).weekly;batch.weekly=mission;}catch{mission=null;}
+  }
+  const messages=mission?splitLongMission(experienceText('Familia',mission,{family:true,adultRole:stateCopy.adultRole})):[];
   messages.forEach((body,part)=>jobs.push(tagged('Familia',body,weekly,phone,clock.day,slot,part)));
-  if(messages.length)rememberEditorial(stateCopy,null,batch.weekly,clock.day);
+  if(messages.length){rememberEditorial(stateCopy,null,batch.weekly,clock.day);
+   if(batch.engine==='free-memory-v1')stateCopy.history=[...(stateCopy.history||[]),{day:clock.day,children:[],weekly:batch.weekly}].slice(-30);
+  }
  }
  if(['conectar','comprender','sembrar'].includes(slot)){
   for(let index=0;index<batch.children.length;index++){
@@ -268,7 +275,11 @@ export async function prepareWeeklyDispatch(state,phone,now,{env=process.env,gen
    // a known weak infant mechanic in the slot that is actually due; preserve
    // already queued slots, other siblings and all valid original activities.
    const childProfile=stateCopy.children[index];
-   if(needsInfantEditorialUpgrade(childProfile,mission)){
+   if(typeof mission.freeBody==='string'&&!freeExperienceSafe(childProfile,mission.freeBody)){
+    try{mission=generateReserveWeek(stateCopy,key).children[index]?.missions.find(m=>m.kind===slot);if(mission)child.missions[child.missions.findIndex(m=>m.kind===slot)]=mission;}catch{mission=null;}
+    if(!mission)continue;
+   }
+   if(typeof mission.freeBody!=='string'&&needsInfantEditorialUpgrade(childProfile,mission)){
     try{
      const candidate=generateReserveWeek(stateCopy,key).children[index]?.missions.find(m=>m.kind===slot);
      if(candidate&&!needsInfantEditorialUpgrade(childProfile,candidate)){
@@ -283,7 +294,7 @@ export async function prepareWeeklyDispatch(state,phone,now,{env=process.env,gen
      messages.length===1?index:index+'-'+part)));
   }
   if(jobs.length){
-   const historyEntry={day:clock.day,children:batch.children.map(c=>({name:c.name,missions:c.missions.filter(m=>m.kind===slot)})),weekly:null};
+   const historyEntry={day:clock.day,children:batch.children.map((c,i)=>({name:c.name,missions:c.missions.filter(m=>m.kind===slot&&(typeof m.freeBody!=='string'||freeExperienceSafe(stateCopy.children[i],m.freeBody)))})),weekly:null};
    stateCopy.history=[...(stateCopy.history||[]),historyEntry].slice(-30);
   }
  }
