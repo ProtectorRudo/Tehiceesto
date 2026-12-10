@@ -753,7 +753,7 @@ test('all six new infant alternatives pass the same delivery safety checks, incl
  }
 });
 
-const freeResponse=(q,skip=()=>false)=>({status:'completed',usage:{input_tokens:100,output_tokens:200},output:[{content:[{type:'output_text',text:JSON.stringify({experiences:JSON.parse(q.input).requestedExperiences.filter(x=>!skip(x)).map(x=>({...x,body:'*Una aventura '+x.kind+' '+x.index+'*\n\nInventen una historia juntos, con tranquilidad y respetando sus señales.'}))})}]}]});
+const freeResponse=(q,skip=()=>false)=>({status:'completed',usage:{input_tokens:100,output_tokens:200},output:[{content:[{type:'output_text',text:JSON.stringify({experiences:JSON.parse(q.input).requestedExperiences.filter(x=>!skip(x)).map(x=>({...x,body:'*Una aventura '+x.kind+' '+x.index+'*\n\nInventen una historia juntos, con tranquilidad y respetando sus señales.',childGrowth:'El juego ofrece una ocasión para compartir ideas y disfrutar la compañía.',adultGrowth:'Practicás escuchar una idea antes de sumar la tuya; también podés hacerlo durante una charla cotidiana.'}))})}]}]});
 test('free scheduled week sends original prose for all slots, with no Friday, no extra generation and no duplicate',async()=>{
  let s=profile(),calls=0;
  const generate=(state,key,opts)=>generateScheduledFreeWeek(state,key,{...opts,fetcher:async(url,request)=>{
@@ -765,7 +765,7 @@ test('free scheduled week sends original prose for all slots, with no Friday, no
   const r=await prepareWeeklyDispatch(s,PHONE,NOW(day),{env:ENV,generate});
   assert.equal(r.slot,slot);assert.equal(r.jobs.length,count);assert.equal(r.updated.huellaWeekV2.batch.engine,'free-memory-v1');
   if(['family','conectar','comprender','sembrar'].includes(slot)){
-   for(const j of r.jobs){const body=j.payload.params[1];assert.match(body,/\*Una aventura/);assert.match(body,/Inventen una historia juntos/);assert.doesNotMatch(body,/El propósito:|Cómo hacerlo:|En qué estás creciendo/);}
+   for(const j of r.jobs){const body=j.payload.params[1];assert.match(body,/\*Una aventura/);assert.match(body,/Inventen una historia juntos/);assert.doesNotMatch(body,/El propósito:|Cómo hacerlo:/);assert.match(body,/Qué estamos (?:favoreciendo en su desarrollo|construyendo en familia)/);assert.match(body,/En qué estás creciendo/);}
   }
   assert.equal(await prepareWeeklyDispatch(r.updated,PHONE,NOW(day),{env:ENV,generate}),null);
   s=r.updated;
@@ -800,4 +800,36 @@ test('free scheduled engine accepts 1 through 6 children and isolates known iden
  }});
  assert.equal(batch.children.length,count);assert.ok(batch.children.every(c=>c.missions.length===3));assert.ok(batch.weekly.freeBody);
  }
+});
+
+test('creative scheduled experiences keep the narrative and close with the concrete adult learning',async()=>{
+ const s=profile();s.adultRole='mamá';
+ const batch=await generateScheduledFreeWeek(s,'2026-11-23',{env:ENV,fetcher:async(url,request)=>{
+  const q=JSON.parse(request.body);
+  assert.ok(q.instructions.startsWith(FREE_PROMPT));
+  assert.ok(q.text.format.schema.properties.experiences.items.required.includes('adultGrowth'));
+  assert.ok(q.text.format.schema.properties.experiences.items.required.includes('childGrowth'));
+  return new Response(JSON.stringify(freeResponse(q)));
+ }});
+ const body=batch.children[0].missions[0].freeBody;
+ assert.ok(body.startsWith('*Una aventura CONECTAR 0*\n\nInventen una historia juntos'));
+ assert.ok(body.includes('❤️ *Qué estamos favoreciendo en su desarrollo*'));
+ assert.ok(body.endsWith('🌱 *¿En qué estás creciendo como mamá?*\nPracticás escuchar una idea antes de sumar la tuya; también podés hacerlo durante una charla cotidiana.'));
+ assert.ok(batch.weekly.freeBody.includes('Qué estamos construyendo en familia'));
+});
+test('missing or unsafe growth explanation does not discard a safe creative activity',async()=>{
+ const s=profile();s.adultRole='papá';
+ const batch=await generateScheduledFreeWeek(s,'2026-11-23',{env:ENV,fetcher:async(url,request)=>{
+  const q=JSON.parse(request.body);const response=freeResponse(q);
+  const value=JSON.parse(response.output[0].content[0].text);
+  value.experiences[0].adultGrowth='Dale una bolsa de plástico al bebé para jugar.';
+  delete value.experiences[0].childGrowth;
+  response.output[0].content[0].text=JSON.stringify(value);
+  return new Response(JSON.stringify(response));
+ }});
+ assert.equal(batch.children[0].missions[0].source,'ai_free_reviewed');
+ assert.ok(batch.children[0].missions[0].freeBody.includes('Inventen una historia juntos'));
+ assert.ok(batch.children[0].missions[0].freeBody.includes('¿En qué estás creciendo como papá?'));
+ assert.ok(!batch.children[0].missions[0].freeBody.includes('bolsa de plástico'));
+ assert.ok(batch.diagnostics.some(d=>d.reason==='growth_closing_fallback'));
 });
