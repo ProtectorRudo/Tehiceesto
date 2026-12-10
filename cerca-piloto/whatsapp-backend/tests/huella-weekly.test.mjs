@@ -4,6 +4,7 @@ import {generatePremiumWeek,generateReserveWeek,generationFailureCode,validatePr
 import {mondayOf,weeklyEnabled,prepareWeeklyDispatch,prepareUpcomingWeek,progressSummary,questionText,splitLongMission,WEEKLY_SLOTS} from '../src/huella-weekly.mjs';
 import {VERIFIED_STORIES,verifiedStoryFor,formatVerifiedStory} from '../src/huella-sources.mjs';
 import {initialState,processInbound,formatMissions} from '../src/flow.mjs';
+import {generateScheduledFreeWeek,FREE_PROMPT} from '../src/huella-free-ai.mjs';
 
 const PHONE='5492211234567';
 const ENV={CERCA_PROVIDER:'evolution',CERCA_SEND_MODE:'test',CERCA_TEST_WA_IDS:PHONE,
@@ -749,5 +750,54 @@ test('all six new infant alternatives pass the same delivery safety checks, incl
     assert.equal(report.ok,true,JSON.stringify({title:m.title,hard:report.hard}));
    }
   }
+ }
+});
+
+const freeResponse=(q,skip=()=>false)=>({status:'completed',usage:{input_tokens:100,output_tokens:200},output:[{content:[{type:'output_text',text:JSON.stringify({experiences:JSON.parse(q.input).requestedExperiences.filter(x=>!skip(x)).map(x=>({...x,body:'*Una aventura '+x.kind+' '+x.index+'*\n\nInventen una historia juntos, con tranquilidad y respetando sus señales.'}))})}]}]});
+test('free scheduled week sends original prose for all slots, with no Friday, no extra generation and no duplicate',async()=>{
+ let s=profile(),calls=0;
+ const generate=(state,key,opts)=>generateScheduledFreeWeek(state,key,{...opts,fetcher:async(url,request)=>{
+  calls++;const q=JSON.parse(request.body);assert.ok(q.instructions.startsWith(FREE_PROMPT));assert.equal(q.store,false);assert.equal(JSON.parse(q.input).requestedExperiences.length,7);
+  return new Response(JSON.stringify(freeResponse(q)));
+ }});
+ const dates=[['2026-11-23','family',1],['2026-11-24','conectar',2],['2026-11-25','story',1],['2026-11-26','comprender',2],['2026-11-28','sembrar',2],['2026-11-29','reflection',1]];
+ for(const [day,slot,count] of dates){
+  const r=await prepareWeeklyDispatch(s,PHONE,NOW(day),{env:ENV,generate});
+  assert.equal(r.slot,slot);assert.equal(r.jobs.length,count);assert.equal(r.updated.huellaWeekV2.batch.engine,'free-memory-v1');
+  if(['family','conectar','comprender','sembrar'].includes(slot)){
+   for(const j of r.jobs){const body=j.payload.params[1];assert.match(body,/\*Una aventura/);assert.match(body,/Inventen una historia juntos/);assert.doesNotMatch(body,/El propósito:|Cómo hacerlo:|En qué estás creciendo/);}
+  }
+  assert.equal(await prepareWeeklyDispatch(r.updated,PHONE,NOW(day),{env:ENV,generate}),null);
+  s=r.updated;
+ }
+ assert.equal(calls,1);assert.equal(s.history.length,4);assert.ok(s.history[0].weekly.freeBody);
+ assert.equal(await prepareWeeklyDispatch(s,PHONE,NOW('2026-11-27'),{env:ENV,generate}),null);
+});
+test('free scheduled week recovers only a missing child slot and leaves original prose unchanged',async()=>{
+ const s=profile(),key='2026-11-23';let calls=0;
+ const batch=await generateScheduledFreeWeek(s,key,{env:ENV,fetcher:async(url,request)=>{
+  calls++;return new Response(JSON.stringify(freeResponse(JSON.parse(request.body),x=>x.index===0&&x.kind==='COMPRENDER')));
+ }});
+ assert.equal(calls,1);assert.equal(batch.children[0].missions.length,3);assert.equal(batch.children[1].missions.length,3);
+ assert.equal(batch.diagnostics[0].reason,'missing_slot');
+ assert.equal(batch.children[0].missions[1].source,'curated_safe_alternative');
+ assert.ok(!batch.children[0].missions[1].freeBody);
+ assert.equal(batch.children[1].missions[1].source,'ai_free_reviewed');
+ assert.ok(batch.children[1].missions[1].freeBody.includes('Una aventura'));
+});
+test('existing prepared or dispatched legacy week is retained, not regenerated for new engine',async()=>{
+ let s=profile(),calls=0;
+ const old=await prepareWeeklyDispatch(s,PHONE,NOW('2026-11-23'),{env:ENV,generate:async(state,key)=>generateReserveWeek(state,key)});
+ const next=await prepareWeeklyDispatch(old.updated,PHONE,NOW('2026-11-24'),{env:ENV,generate:async()=>{calls++;throw Error('unexpected');}});
+ assert.equal(calls,0);assert.equal(next.updated.huellaWeekV2.batch.editorialVersion,4);assert.equal(next.jobs.length,2);
+});
+test('free scheduled engine accepts 1 through 6 children and isolates known identities in request',async()=>{
+ for(const count of [1,3,6]){
+ const s=profile();s.children=Array.from({length:count},(_,i)=>({name:'IdentidadPrivada'+i,age:8,interests:['dibujar'],goal:'compartir tiempo'}));
+ const batch=await generateScheduledFreeWeek(s,'2026-11-23',{env:ENV,fetcher:async(url,request)=>{
+  const q=JSON.parse(request.body);assert.equal(JSON.parse(q.input).requestedExperiences.length,count*3+1);assert.ok(!q.input.includes('IdentidadPrivada'));
+  return new Response(JSON.stringify(freeResponse(q)));
+ }});
+ assert.equal(batch.children.length,count);assert.ok(batch.children.every(c=>c.missions.length===3));assert.ok(batch.weekly.freeBody);
  }
 });
