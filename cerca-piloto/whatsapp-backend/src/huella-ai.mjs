@@ -93,6 +93,13 @@ export function containsInfantHazardInstruction(fields){
  }
  return false;
 }
+// Safety-only check for free-form private previews: no editorial rubric, lengths,
+ // required steps, novelty substitutions or adult-purpose rewriting.
+export function freeExperienceSafe(child,body){
+ if(typeof body!=='string'||!body.trim()||unsafeInstruction(body))return false;
+ if(Number(child.age)<2&&containsInfantHazardInstruction(body))return false;
+ return true;
+}
 const vagueSkill=/^(?:cari[nñ]o|amor|v[ií]nculo|conexi[oó]n|saludo|estar juntos|complicidad|presencia|rutina afectiva)$/i;
 /** Approximate age in months is requested, never inferred from names or DOB. */
 export const validInfantMonths=c=>{
