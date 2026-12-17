@@ -70,6 +70,11 @@ export async function isTurnoVivoOperator(phone,{env=process.env,fetcher=fetch}=
  const status=await bridge('lookup',{from_phone:phone},{env,fetcher});
  return status.registered===true;
 }
+export async function isTurnoVivoOperatorForBusiness(phone,businessId,{env=process.env,fetcher=fetch}={}){
+ if(env.TURNOVIVO_WHATSAPP_BRIDGE_ENABLED!=='true'||!/^\+[1-9][0-9]{7,14}$/.test(phone))return false;
+ const status=await bridge('lookup',{from_phone:phone,business_id:businessId},{env,fetcher});
+ return status.registered===true&&status.business_matches===true;
+}
 async function transcribeWhapiVoice(message,{env=process.env,fetcher=fetch}={}){
  if(!mediaId.test(message.media_id)||message.media_size>4_000_000)throw Error('tv_voice_invalid');
  const control=new AbortController();const timer=setTimeout(()=>control.abort(),25000);timer.unref?.();
