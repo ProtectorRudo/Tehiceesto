@@ -70,6 +70,7 @@ export function classifyEvolutionInbound(event,message,accepted,instance) {
  return 'message_unsupported_or_identity';
 }
 async function inbound(m){
+ if(env.HUELLA_SERVICE_PAUSED==='true')return 'paused';
  const now=new Date();
  // Never interpret stale retries as new consent or a fresh service window.
  const receivedAt=new Date(m.receivedAt);
@@ -111,6 +112,7 @@ async function inbound(m){
  return 'conflict';
 }
 async function flush(max=20){
+ if(env.HUELLA_SERVICE_PAUSED==='true')return {sent:0,skipped:'huella_paused'};
  // Private troubleshooting switch: hold outbound retries without losing the
  // queue or spending Whapi quota; inbound registration remains operational.
  if(flushing)return {sent:0,skipped:'already_running'};
@@ -157,6 +159,7 @@ function dispatch(){
  return dispatchInFlight;
 }
 async function dispatchOnce(){
+ if(env.HUELLA_SERVICE_PAUSED==='true')return {scheduled:0,blocked:0,ready:false,sent:0,skipped:'huella_paused'};
  if(!db.available())return {status:'pending_database'};
  const canSchedule=isMessagingReady(env);
  let scheduled=0,blocked=0;
@@ -229,7 +232,7 @@ async function handle(req,res){
   if(db.available()&&typeof db.ping==='function'){
     try{await db.ping();database='ready';}catch(error){database='unreachable';databaseIssue=classifyDbFailure(error);}
   }
-  return json(res,200,{service:'HUELLA-WhatsApp',version:'0.6.1',database,...(databaseIssue?{databaseIssue}:{}),provider:(env.CERCA_PROVIDER||'meta'),messaging:isSessionMessagingReady(env)?'session_ready':'pending',scheduledTemplates:isMessagingReady(env)?'approved':'disabled',weeklyPilot:weeklyEnabled(env)?'ready':'disabled',privatePreview:env.HUELLA_PREVIEW_ENABLED==='true'?'enabled':'disabled',ai:{configured:Boolean(env.OPENAI_API_KEY),model:contentModel(env),reasoning:'high'},inbound:inboundPolicy(env),clientInterface:'whatsapp-only'});
+  return json(res,200,{service:'HUELLA-WhatsApp',version:'0.6.1',database,...(databaseIssue?{databaseIssue}:{}),provider:(env.CERCA_PROVIDER||'meta'),messaging:isSessionMessagingReady(env)?'session_ready':'pending',scheduledTemplates:isMessagingReady(env)?'approved':'disabled',huellaPaused:env.HUELLA_SERVICE_PAUSED==='true',weeklyPilot:env.HUELLA_SERVICE_PAUSED!=='true'&&weeklyEnabled(env)?'ready':'disabled',privatePreview:env.HUELLA_PREVIEW_ENABLED==='true'?'enabled':'disabled',ai:{configured:Boolean(env.OPENAI_API_KEY),model:contentModel(env),reasoning:'high'},inbound:inboundPolicy(env),clientInterface:'whatsapp-only'});
  }
  if(url.pathname==='/webhooks/evolution'&&req.method==='POST'){
   if(env.CERCA_PROVIDER!=='evolution')return fixed(res,404,'Not Found');
@@ -288,7 +291,7 @@ async function handle(req,res){
   const messages=[];
   try{
    for(const m of parsed){
-    if(await permittedFamilyPhone(m.phone,{env,db})&&sharedTurnoVivoText(m.phone,m.text,env)===null)messages.push(m);
+    if(env.HUELLA_SERVICE_PAUSED!=='true'&&await permittedFamilyPhone(m.phone,{env,db})&&sharedTurnoVivoText(m.phone,m.text,env)===null)messages.push(m);
    }
   }catch{
    // Never treat an unavailable private invite registry as an open door.
@@ -310,8 +313,12 @@ async function handle(req,res){
       for(const candidate of candidates){
         if(await permittedFamilyPhone(candidate.numeric_phone,{env,db})){
           const commercial=candidate.message_type==='text'?sharedTurnoVivoText(candidate.numeric_phone,candidate.text,env):null;
-          if(commercial===null)continue;
-          candidate.text=commercial;
+          if(commercial===null){
+            // While HUELLA is paused, only the original pilot recipient can
+            // submit unprefixed text or audio; the operator check below still applies.
+            const ids=String(env.CERCA_TEST_WA_IDS||'').split(',').map(x=>x.trim()).filter(Boolean);
+            if(env.HUELLA_SERVICE_PAUSED!=='true'||ids.length!==1||ids[0]!==candidate.numeric_phone)continue;
+          }else candidate.text=commercial;
         }
         // Activar un operador solo tras recibir su código desde el propio WhatsApp.
         if(candidate.message_type==='text'&&/^TV-[0-9A-F]{8}$/i.test(candidate.text.trim())){
