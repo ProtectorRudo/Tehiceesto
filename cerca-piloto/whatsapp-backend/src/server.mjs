@@ -19,6 +19,19 @@ import {infantReviewIntent,handleInfantReview} from './huella-infant-preview.mjs
 import {labIntent,labPermitted,handleLabInbound} from './huella-lab-preview.mjs';
 import {localClock,prepareDay,scheduledOutbox,tokenKey,isMessagingReady,isSessionMessagingReady,isAllowedRecipient,isAllowedInboundRecipient,inboundPolicy} from './scheduler.mjs';
 const db=makeDb();const env=process.env;
+// Shared pilot: only the single existing HUELLA test recipient may use explicit
+// commercial text commands. Ordinary family replies and all voice notes stay
+// on their original routes. A TV verification code still proves possession.
+export function sharedTurnoVivoText(phone,text,env=process.env){
+ if(env.CERCA_PROVIDER!=='whapi'||env.CERCA_SEND_MODE!=='test'||
+    env.HUELLA_SOLO_PILOT_ENABLED!=='true'||env.TURNOVIVO_WHATSAPP_BRIDGE_ENABLED!=='true')return null;
+ const ids=String(env.CERCA_TEST_WA_IDS||'').split(',').map(x=>x.trim()).filter(Boolean);
+ if(ids.length!==1||!/^\d{8,15}$/.test(ids[0])||ids[0]!==String(phone))return null;
+ const value=String(text||'').trim();
+ if(/^TV-[0-9A-F]{8}$/i.test(value))return value.toUpperCase();
+ const match=value.match(/^TV:\s*(\S[\s\S]*)$/i);
+ return match?match[1].trim():null;
+}
 const dateOf=(time)=>localClock(time).day;
 const json=(res,code,obj)=>{res.writeHead(code,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(obj));};
 const fixed=(res,code,s)=>{res.writeHead(code,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'});res.end(s);};
@@ -275,7 +288,7 @@ async function handle(req,res){
   const messages=[];
   try{
    for(const m of parsed){
-    if(await permittedFamilyPhone(m.phone,{env,db}))messages.push(m);
+    if(await permittedFamilyPhone(m.phone,{env,db})&&sharedTurnoVivoText(m.phone,m.text,env)===null)messages.push(m);
    }
   }catch{
    // Never treat an unavailable private invite registry as an open door.
@@ -295,7 +308,11 @@ async function handle(req,res){
       const candidates=extractTurnoVivoWhapi(payload,{channelId:env.WHAPI_CHANNEL_ID});
       const forwarded=[];
       for(const candidate of candidates){
-        if(await permittedFamilyPhone(candidate.numeric_phone,{env,db}))continue;
+        if(await permittedFamilyPhone(candidate.numeric_phone,{env,db})){
+          const commercial=candidate.message_type==='text'?sharedTurnoVivoText(candidate.numeric_phone,candidate.text,env):null;
+          if(commercial===null)continue;
+          candidate.text=commercial;
+        }
         // Activar un operador solo tras recibir su código desde el propio WhatsApp.
         if(candidate.message_type==='text'&&/^TV-[0-9A-F]{8}$/i.test(candidate.text.trim())){
           await verifyTurnoVivoPhoneCode(candidate,{env});
