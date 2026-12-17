@@ -237,6 +237,24 @@ async function handle(req,res){
    return json(res,200,{accepted:true,provider_message_id:id});
   }catch(error){const kind=classifyOutboundFailure(error);return json(res,kind==='whapi_http_429'?429:502,{error:kind});}
  }
+ if(url.pathname==='/internal/turnovivo/operator-digest'&&req.method==='POST'){
+  const secret=String(env.TURNOVIVO_CLIENT_RELAY_SECRET||'');
+  if(secret.length!==64||!sameSecret(String(req.headers['x-tv-relay-secret']||''),secret))return fixed(res,401,'Unauthorized');
+  if(!String(req.headers['content-type']||'').startsWith('application/json'))return fixed(res,415,'Unsupported Media Type');
+  let input;try{const raw=await read(req);if(raw.length>4000)return fixed(res,413,'Payload too large');input=JSON.parse(raw.toString('utf8'));}catch{return fixed(res,400,'Invalid request');}
+  const scope=String(env.TURNOVIVO_CLIENT_PILOT_BUSINESS||'');
+  const ready=env.HUELLA_SERVICE_PAUSED==='true'&&env.CERCA_PROVIDER==='whapi'&&env.TURNOVIVO_WHATSAPP_BRIDGE_ENABLED==='true'&&env.TURNOVIVO_OPERATOR_REPLIES_ENABLED==='true'&&env.TURNOVIVO_CLIENT_PILOT_ENABLED==='true'&&/^[a-f0-9-]{36}$/i.test(scope)&&String(env.WHAPI_TOKEN||'').length>=20;
+  if(input?.action==='status')return json(res,200,{ready,...(ready?{business_id:scope}:{})});
+  const phone=String(input?.phone||'').replace(/^\+/,'');
+  if(!ready||input?.action!=='send'||input.business_id!==scope||!/^\d{8,15}$/.test(phone)||typeof input.body!=='string'||!input.body.startsWith('☀️ *Resumen diario')||input.body.length>1250)return fixed(res,403,'Outside pilot scope');
+  if(String(env.CERCA_TEST_WA_IDS||'').split(',').map(x=>x.trim()).includes(phone)||phone===String(env.TURNOVIVO_CLIENT_PILOT_PHONE||''))return fixed(res,403,'Recipient excluded');
+  try{
+   const {isTurnoVivoOperatorForBusiness}=await import('./turnovivo-whapi.mjs');
+   if(!(await isTurnoVivoOperatorForBusiness('+'+phone,scope,{env})))return fixed(res,403,'Operator not verified for business');
+   const id=await sendWhapi({body:input.body},phone,{env});
+   return json(res,200,{accepted:true,provider_message_id:id});
+  }catch(error){const kind=classifyOutboundFailure(error);return json(res,kind==='whapi_http_429'?429:502,{error:kind});}
+ }
  if(url.pathname==='/internal/turnovivo/status'&&req.method==='GET'){
    if(String(env.TURNOVIVO_BRIDGE_SECRET||'').length<40||
       !sameSecret(String(req.headers['x-turnovivo-bridge-secret']||''),String(env.TURNOVIVO_BRIDGE_SECRET)))return fixed(res,401,'Unauthorized');
