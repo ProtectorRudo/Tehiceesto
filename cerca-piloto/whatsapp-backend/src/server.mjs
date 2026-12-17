@@ -216,6 +216,27 @@ async function dispatchOnce(){
 async function handle(req,res){
  const url=new URL(req.url||'/',`http://${req.headers.host||'localhost'}`);
  // Read-only private diagnostic for the shared WhatsApp pilot. Never reports secrets.
+ // Private, explicitly allowlisted client pilot. HUELLA must remain paused.
+ if(url.pathname==='/internal/turnovivo/client-relay'&&req.method==='POST'){
+  const secret=String(env.TURNOVIVO_CLIENT_RELAY_SECRET||'');
+  if(secret.length!==64||!sameSecret(String(req.headers['x-tv-relay-secret']||''),secret))return fixed(res,401,'Unauthorized');
+  if(!String(req.headers['content-type']||'').startsWith('application/json'))return fixed(res,415,'Unsupported Media Type');
+  let input;try{const raw=await read(req);if(raw.length>4000)return fixed(res,413,'Payload too large');input=JSON.parse(raw.toString('utf8'));}catch{return fixed(res,400,'Invalid request');}
+  const scope=String(env.TURNOVIVO_CLIENT_PILOT_BUSINESS||'');
+  const recipient=String(env.TURNOVIVO_CLIENT_PILOT_PHONE||'');
+  const ready=env.HUELLA_SERVICE_PAUSED==='true'&&env.CERCA_PROVIDER==='whapi'&&env.TURNOVIVO_WHATSAPP_BRIDGE_ENABLED==='true'&&String(env.WHAPI_TOKEN||'').length>=20;
+  const enabled=ready&&env.TURNOVIVO_CLIENT_PILOT_ENABLED==='true'&&/^[a-f0-9-]{36}$/i.test(scope)&&/^[1-9][0-9]{7,14}$/.test(recipient);
+  if(input?.action==='status')return json(res,200,{ready,enabled,...(enabled?{business_id:scope,phone:recipient}:{})});
+  if(!enabled||input?.action!=='send')return fixed(res,403,'Pilot disabled');
+  if(input.business_id!==scope||String(input.phone||'').replace(/^\+/,'')!==recipient||typeof input.body!=='string'||!input.body.trim()||input.body.length>1250)return fixed(res,403,'Outside pilot scope');
+  if(String(env.CERCA_TEST_WA_IDS||'').split(',').map(x=>x.trim()).includes(recipient))return fixed(res,403,'Family recipient excluded');
+  try{
+   const {isTurnoVivoOperator}=await import('./turnovivo-whapi.mjs');
+   if(await isTurnoVivoOperator('+'+recipient,{env}))return fixed(res,403,'Operator excluded');
+   const id=await sendWhapi({body:input.body},recipient,{env});
+   return json(res,200,{accepted:true,provider_message_id:id});
+  }catch(error){const kind=classifyOutboundFailure(error);return json(res,kind==='whapi_http_429'?429:502,{error:kind});}
+ }
  if(url.pathname==='/internal/turnovivo/status'&&req.method==='GET'){
    if(String(env.TURNOVIVO_BRIDGE_SECRET||'').length<40||
       !sameSecret(String(req.headers['x-turnovivo-bridge-secret']||''),String(env.TURNOVIVO_BRIDGE_SECRET)))return fixed(res,401,'Unauthorized');
