@@ -16,7 +16,7 @@ import {spawnSync} from 'node:child_process';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const privatePrefixes = /^(?:CERCA_|EVOLUTION_|SUPABASE_|META_|TWILIO_|OPENAI_|BRIDGE_|PG|CLOUDFLARE_)/i;
-const privateExact = new Set(['DATABASE_URL', 'CRON_SECRET', 'PORT', 'NODE_OPTIONS']);
+const privateExact = new Set(['DATABASE_URL', 'CRON_SECRET', 'PORT', 'NODE_OPTIONS', 'HUELLA_SERVICE_PAUSED']);
 const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
   !privatePrefixes.test(key) && !privateExact.has(key.toUpperCase())
 ));
